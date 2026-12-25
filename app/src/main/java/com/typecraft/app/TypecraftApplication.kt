@@ -1,6 +1,7 @@
 package com.typecraft.app
 
 import android.app.Application
+import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.data.local.ThemePreferencesDataStore
 import com.typecraft.app.ui.theme.ThemeManager
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,10 @@ class TypecraftApplication : Application() {
 
     val themePreferencesDataStore: ThemePreferencesDataStore by lazy {
         ThemePreferencesDataStore(applicationContext)
+    }
+
+    val editorControlsDataStore: EditorControlsDataStore by lazy {
+        EditorControlsDataStore(applicationContext)
     }
 
     val themeManager: ThemeManager by lazy {
