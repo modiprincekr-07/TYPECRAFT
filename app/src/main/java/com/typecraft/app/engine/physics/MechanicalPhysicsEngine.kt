@@ -1,0 +1,431 @@
+package com.typecraft.app.engine.physics
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * Physics-driven mechanical typewriter carriage, striker recoil, secondary tungsten spotlight lag,
+ * and turbulent dust/spark particle coordinator.
+ *
+ * Exposes read-only lambda providers (`() -> Float`) so Compose UI layers read animated state
+ * strictly inside `graphicsLayer { }` and `Canvas` draw phases without triggering recomposition.
+ */
+class MechanicalPhysicsEngine(
+    private val scope: CoroutineScope,
+    private val hapticFeedback: HapticFeedback? = null,
+    private val onHapticTrigger: ((isDelete: Boolean) -> Unit)? = null,
+    val particleSystem: ParticleSystem = ParticleSystem(),
+    initialTuning: MechanicalTuningParams = MechanicalTuningParams(),
+    initialReducedMotion: Boolean = false
+) {
+    private val capsuleXAnim = Animatable(0f)
+    private val capsuleYAnim = Animatable(0f)
+
+    private val spotlightXAnim = Animatable(0f)
+    private val spotlightYAnim = Animatable(0f)
+    private val spotlightBloomAnim = Animatable(1f)
+
+    private val recoilOffsetYAnim = Animatable(0f)
+    private val recoilTiltDegAnim = Animatable(0f)
+    private val recoilScaleAnim = Animatable(1f)
+
+    @Volatile
+    var tuning: MechanicalTuningParams = initialTuning.clamped()
+        private set
+
+    @Volatile
+    var reducedMotion: Boolean = initialReducedMotion
+        private set
+
+    private var hasInitialAnchor = false
+    private var lastTargetX = 0f
+    private var lastTargetY = 0f
+
+    private var lastFrameNanos = 0L
+    private var elapsedSeconds = 0f
+    private var prevCapsuleX = 0f
+    private var prevVelocityX = 0f
+    private var lastBloomTarget = 1f
+
+    @Volatile
+    private var liveVelocityX = 0f
+
+    @Volatile
+    private var liveAccelerationX = 0f
+
+    // Read-only draw/graphicsLayer providers (zero recomposition contract)
+    val capsuleXProvider: () -> Float = { capsuleXAnim.value }
+    val capsuleYProvider: () -> Float = { capsuleYAnim.value }
+    val capsuleVelocityXProvider: () -> Float = { liveVelocityX }
+    val capsuleAccelerationXProvider: () -> Float = { liveAccelerationX }
+
+    val spotlightXProvider: () -> Float = { spotlightXAnim.value }
+    val spotlightYProvider: () -> Float = { spotlightYAnim.value }
+    val spotlightBloomProvider: () -> Float = { spotlightBloomAnim.value }
+
+    val recoilOffsetYProvider: () -> Float = { recoilOffsetYAnim.value }
+    val recoilTiltDegProvider: () -> Float = {
+        recoilTiltDegAnim.value.coerceIn(
+            -SpringProfiles.MAX_RECOIL_TILT_DEG,
+            SpringProfiles.MAX_RECOIL_TILT_DEG
+        )
+    }
+    val recoilScaleProvider: () -> Float = { recoilScaleAnim.value }
+
+    fun updateTuning(params: MechanicalTuningParams) {
+        tuning = params.clamped()
+    }
+
+    fun setReducedMotion(enabled: Boolean) {
+        reducedMotion = enabled
+    }
+
+    /**
+     * Updates the physical carriage target `(targetX, targetY)` from the live text caret.
+     * Automatically selects escapement, cursor-jump, or carriage-return spring dynamics,
+     * while driving secondary spotlight lag.
+     */
+    fun updateCaretTarget(
+        targetX: Float,
+        targetY: Float,
+        isLineWrapOrReturn: Boolean = false
+    ) {
+        if (!hasInitialAnchor) {
+            hasInitialAnchor = true
+            lastTargetX = targetX
+            lastTargetY = targetY
+            prevCapsuleX = targetX
+            scope.launch {
+                capsuleXAnim.snapTo(targetX)
+                capsuleYAnim.snapTo(targetY)
+                spotlightXAnim.snapTo(targetX)
+                spotlightYAnim.snapTo(targetY)
+            }
+            return
+        }
+
+        val dx = targetX - lastTargetX
+        val dy = targetY - lastTargetY
+        lastTargetX = targetX
+        lastTargetY = targetY
+
+        if (abs(dx) < 0.05f && abs(dy) < 0.05f && !isLineWrapOrReturn) return
+
+        val regime = SpringProfiles.classifyMotionRegime(
+            dx = targetX - capsuleXAnim.value,
+            dy = targetY - capsuleYAnim.value,
+            isLineWrapOrReturn = isLineWrapOrReturn
+        )
+        val currentTuning = tuning
+        val isReduced = reducedMotion
+
+        val springX = when {
+            isReduced -> SpringProfiles.ReducedMotionTrack
+            regime == CarriageMotionRegime.CARRIAGE_RETURN -> SpringProfiles.tunedSpring(
+                baseStiffness = SpringProfiles.CARRIAGE_RETURN_STIFFNESS,
+                baseDamping = SpringProfiles.CARRIAGE_RETURN_DAMPING,
+                bounceMultiplier = currentTuning.bounce
+            )
+            regime == CarriageMotionRegime.CURSOR_JUMP -> SpringProfiles.tunedSpring(
+                baseStiffness = SpringProfiles.CURSOR_JUMP_STIFFNESS,
+                baseDamping = SpringProfiles.CURSOR_JUMP_DAMPING,
+                bounceMultiplier = currentTuning.bounce
+            )
+            else -> SpringProfiles.tunedSpring(
+                baseStiffness = SpringProfiles.ESCAPEMENT_STIFFNESS,
+                baseDamping = SpringProfiles.ESCAPEMENT_DAMPING,
+                bounceMultiplier = currentTuning.bounce
+            )
+        }
+
+        val springY = when {
+            isReduced -> SpringProfiles.ReducedMotionTrack
+            regime == CarriageMotionRegime.CARRIAGE_RETURN -> SpringProfiles.CarriageReturnY
+            regime == CarriageMotionRegime.CURSOR_JUMP -> SpringProfiles.CursorJumpY
+            else -> SpringProfiles.EscapementY
+        }
+
+        val returnKickVelocityX = if (!isReduced && regime == CarriageMotionRegime.CARRIAGE_RETURN) {
+            val deltaX = targetX - capsuleXAnim.value
+            if (deltaX < -8f) (deltaX * 3.4f).coerceIn(-3400f, -550f) else capsuleXAnim.velocity
+        } else {
+            capsuleXAnim.velocity
+        }
+
+        scope.launch {
+            capsuleXAnim.animateTo(
+                targetValue = targetX,
+                animationSpec = springX,
+                initialVelocity = returnKickVelocityX
+            )
+        }
+        scope.launch {
+            capsuleYAnim.animateTo(
+                targetValue = targetY,
+                animationSpec = springY
+            )
+        }
+
+        // Secondary spotlight tracking with lower stiffness for organic angular lag
+        val spotSpringX = if (isReduced) SpringProfiles.ReducedMotionSpotlight else SpringProfiles.SpotlightLagX
+        val spotSpringY = if (isReduced) SpringProfiles.ReducedMotionSpotlight else SpringProfiles.SpotlightLagY
+
+        scope.launch {
+            spotlightXAnim.animateTo(targetValue = targetX, animationSpec = spotSpringX)
+        }
+        scope.launch {
+            spotlightYAnim.animateTo(targetValue = targetY, animationSpec = spotSpringY)
+        }
+
+        if (!isReduced && regime == CarriageMotionRegime.CARRIAGE_RETURN) {
+            scope.launch {
+                recoilTiltDegAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = SpringProfiles.RecoilTiltDeg,
+                    initialVelocity = -34f * currentTuning.bounce.coerceIn(0.4f, 1.4f)
+                )
+            }
+            particleSystem.emitSparks(
+                originX = capsuleXAnim.value,
+                originY = capsuleYAnim.value,
+                carriageVelocityX = liveVelocityX,
+                isDelete = false,
+                isCarriageReturn = true,
+                intensity = currentTuning.sparkIntensity,
+                reducedMotion = false
+            )
+        }
+    }
+
+    /**
+     * Triggers a physical striker recoil impulse on capsule offset, mechanical tilt (±1.5°),
+     * scale compression, impact particles, and optional crisp haptic feedback.
+     */
+    fun triggerKeystrokeRecoil(
+        isDelete: Boolean = false,
+        triggerHaptic: Boolean = true
+    ) {
+        if (triggerHaptic) {
+            hapticFeedback?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onHapticTrigger?.invoke(isDelete)
+        }
+
+        val currentTuning = tuning
+        val isReduced = reducedMotion
+        val amplitudeScale = if (isReduced) 0.16f else currentTuning.bounce.coerceIn(0.35f, 1.5f)
+
+        val offsetYSpec = if (isReduced) {
+            SpringProfiles.ReducedMotionTrack
+        } else {
+            SpringProfiles.tunedSpring(
+                baseStiffness = SpringProfiles.RECOIL_OFFSET_Y_STIFFNESS,
+                baseDamping = SpringProfiles.RECOIL_OFFSET_Y_DAMPING,
+                bounceMultiplier = currentTuning.bounce,
+                visibilityThreshold = 0.1f
+            )
+        }
+
+        val tiltSpec = if (isReduced) {
+            SpringProfiles.ReducedMotionTrack
+        } else {
+            SpringProfiles.tunedSpring(
+                baseStiffness = SpringProfiles.RECOIL_TILT_STIFFNESS,
+                baseDamping = SpringProfiles.RECOIL_TILT_DAMPING,
+                bounceMultiplier = currentTuning.bounce,
+                visibilityThreshold = 0.02f
+            )
+        }
+
+        val offsetImpulseVel = (if (isDelete) 210f else 340f) * amplitudeScale
+        val tiltImpulseVel = if (isReduced) 0f else (if (isDelete) -32f else 26f) * amplitudeScale
+        val scaleImpulseVel = (if (isDelete) -1.0f else -1.55f) * amplitudeScale
+
+        scope.launch {
+            recoilOffsetYAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = offsetYSpec,
+                initialVelocity = offsetImpulseVel
+            )
+        }
+        scope.launch {
+            recoilTiltDegAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tiltSpec,
+                initialVelocity = tiltImpulseVel
+            )
+        }
+        scope.launch {
+            recoilScaleAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = SpringProfiles.RecoilScale,
+                initialVelocity = scaleImpulseVel
+            )
+        }
+
+        particleSystem.emitSparks(
+            originX = capsuleXAnim.value,
+            originY = capsuleYAnim.value,
+            carriageVelocityX = liveVelocityX,
+            isDelete = isDelete,
+            isCarriageReturn = false,
+            intensity = currentTuning.sparkIntensity,
+            reducedMotion = isReduced
+        )
+    }
+
+    /**
+     * Advances frame-coupled kinematics (velocity, acceleration, tungsten bloom response)
+     * and turbulent dust/smoke particles.
+     */
+    fun stepFrame(
+        frameTimeNanos: Long,
+        viewportWidth: Float,
+        viewportHeight: Float
+    ) {
+        if (lastFrameNanos == 0L) {
+            lastFrameNanos = frameTimeNanos
+            prevCapsuleX = capsuleXAnim.value
+            return
+        }
+
+        val rawDt = (frameTimeNanos - lastFrameNanos) * 1e-9f
+        lastFrameNanos = frameTimeNanos
+        val dt = rawDt.coerceIn(0f, 0.05f)
+        if (dt <= 0f) return
+
+        elapsedSeconds += dt
+
+        val currentX = capsuleXAnim.value
+        val animVelocityX = capsuleXAnim.velocity
+        val finiteDiffVelX = (currentX - prevCapsuleX) / dt
+        prevCapsuleX = currentX
+
+        val resolvedVelX = if (abs(animVelocityX) > 0.5f) animVelocityX else finiteDiffVelX
+        val rawAccelX = (resolvedVelX - prevVelocityX) / dt
+        prevVelocityX = resolvedVelX
+
+        // First-order low-pass filter on acceleration to avoid frame-step differentiation noise
+        val accelSmoothing = dt / (0.045f + dt)
+        liveVelocityX = resolvedVelX
+        liveAccelerationX += (rawAccelX - liveAccelerationX) * accelSmoothing
+
+        val currentTuning = tuning
+        val isReduced = reducedMotion
+
+        // Velocity-coupled tungsten spotlight bloom
+        val speedNorm = (abs(resolvedVelX) / 2600f).coerceIn(0f, 0.34f)
+        val velocityFlicker = if (isReduced) {
+            0f
+        } else {
+            val activity = (abs(resolvedVelX) / 900f).coerceIn(0f, 1f)
+            sin(elapsedSeconds * 29f) * 0.018f * activity
+        }
+        val targetBloom = (1f + speedNorm * currentTuning.lightIntensity + velocityFlicker).coerceIn(0.6f, 1.5f)
+
+        if (abs(targetBloom - lastBloomTarget) > 0.014f || (abs(resolvedVelX) < 4f && abs(lastBloomTarget - 1f) > 0.005f)) {
+            val finalTarget = if (abs(resolvedVelX) < 4f) 1f else targetBloom
+            lastBloomTarget = finalTarget
+            scope.launch {
+                spotlightBloomAnim.animateTo(
+                    targetValue = finalTarget,
+                    animationSpec = if (isReduced) SpringProfiles.ReducedMotionSpotlight else SpringProfiles.SpotlightBloom
+                )
+            }
+        }
+
+        particleSystem.step(
+            dtSeconds = dt,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            spotlightX = spotlightXAnim.value,
+            spotlightY = spotlightYAnim.value,
+            carriageVelocityX = resolvedVelX,
+            carriageAccelerationX = liveAccelerationX,
+            gravityScale = currentTuning.gravity,
+            sparkIntensity = currentTuning.sparkIntensity,
+            reducedMotion = isReduced
+        )
+    }
+
+    /**
+     * Renders spotlight-illuminated dust motes and striker sparks inside a Compose Canvas.
+     */
+    fun drawParticles(
+        drawScope: DrawScope,
+        moteColor: Color,
+        sparkColor: Color,
+        isDarkTheme: Boolean
+    ) {
+        particleSystem.draw(
+            drawScope = drawScope,
+            spotlightX = spotlightXAnim.value,
+            spotlightY = spotlightYAnim.value,
+            bloomMultiplier = spotlightBloomAnim.value,
+            moteColor = moteColor,
+            sparkColor = sparkColor,
+            isDarkTheme = isDarkTheme,
+            reducedMotion = reducedMotion
+        )
+    }
+}
+
+/**
+ * Remembers a [MechanicalPhysicsEngine] and drives its frame-synchronized physics ticker
+ * without causing Compose recompositions.
+ */
+@Composable
+fun rememberMechanicalPhysicsEngine(
+    viewportWidthProvider: () -> Float,
+    viewportHeightProvider: () -> Float,
+    tuning: MechanicalTuningParams = MechanicalTuningParams(),
+    reducedMotion: Boolean = false,
+    onHapticTrigger: ((isDelete: Boolean) -> Unit)? = null
+): MechanicalPhysicsEngine {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    val engine = remember(scope, haptic) {
+        MechanicalPhysicsEngine(
+            scope = scope,
+            hapticFeedback = haptic,
+            onHapticTrigger = onHapticTrigger,
+            initialTuning = tuning,
+            initialReducedMotion = reducedMotion
+        )
+    }
+
+    LaunchedEffect(tuning) {
+        engine.updateTuning(tuning)
+    }
+
+    LaunchedEffect(reducedMotion) {
+        engine.setReducedMotion(reducedMotion)
+    }
+
+    LaunchedEffect(engine) {
+        while (true) {
+            withFrameNanos { frameTimeNanos ->
+                engine.stepFrame(
+                    frameTimeNanos = frameTimeNanos,
+                    viewportWidth = viewportWidthProvider(),
+                    viewportHeight = viewportHeightProvider()
+                )
+            }
+        }
+    }
+
+    return engine
+}
