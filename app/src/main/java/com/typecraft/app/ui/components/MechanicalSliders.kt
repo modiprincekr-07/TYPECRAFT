@@ -9,8 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +61,7 @@ fun MechanicalParameterSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     onReset: () -> Unit,
+    onDragActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
@@ -68,6 +69,7 @@ fun MechanicalParameterSlider(
     val haptic = LocalHapticFeedback.current
     val isDefault = abs(value - param.defaultValue) < 0.005f
     val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnDragActiveChange by rememberUpdatedState(onDragActiveChange)
     val latestValue by rememberUpdatedState(value)
 
     val fraction = ((value - param.min) / (param.max - param.min)).coerceIn(0f, 1f)
@@ -142,27 +144,38 @@ fun MechanicalParameterSlider(
                 .fillMaxWidth()
                 .height(22.dp)
                 .pointerInput(param) {
-                    detectTapGestures { offset ->
-                        val width = size.width.toFloat().coerceAtLeast(1f)
-                        val tappedFraction = (offset.x / width).coerceIn(0f, 1f)
-                        val mapped = param.min + tappedFraction * (param.max - param.min)
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        latestOnValueChange(param.clamp(mapped))
-                    }
-                }
-                .pointerInput(param) {
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        latestOnDragActiveChange(true)
+                        try {
                             val width = size.width.toFloat().coerceAtLeast(1f)
-                            val deltaFraction = dragAmount / width
-                            val currentFraction =
-                                ((latestValue - param.min) / (param.max - param.min)).coerceIn(0f, 1f)
-                            val nextFraction = (currentFraction + deltaFraction).coerceIn(0f, 1f)
-                            val mapped = param.min + nextFraction * (param.max - param.min)
-                            latestOnValueChange(param.clamp(mapped))
+                            val tappedFraction = (down.position.x / width).coerceIn(0f, 1f)
+                            val tappedValue = param.min + tappedFraction * (param.max - param.min)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnValueChange(param.clamp(tappedValue))
+
+                            var activePointerId = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == activePointerId }
+                                    ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) break
+                                val deltaX = change.position.x - change.previousPosition.x
+                                if (deltaX != 0f) {
+                                    val currentFraction =
+                                        ((latestValue - param.min) / (param.max - param.min)).coerceIn(0f, 1f)
+                                    val nextFraction = (currentFraction + deltaX / width).coerceIn(0f, 1f)
+                                    val mapped = param.min + nextFraction * (param.max - param.min)
+                                    latestOnValueChange(param.clamp(mapped))
+                                }
+                                change.consume()
+                                activePointerId = change.id
+                            }
+                        } finally {
+                            latestOnDragActiveChange(false)
                         }
-                    )
+                    }
                 }
         ) {
             val trackHeight = 3.dp.toPx()
@@ -257,6 +270,7 @@ fun MechanicalControlPanel(
     onParameterChange: (EditorControlParam, Float) -> Unit,
     onParameterReset: (EditorControlParam) -> Unit,
     onToggleExpanded: () -> Unit,
+    onDragActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
@@ -345,6 +359,7 @@ fun MechanicalControlPanel(
                         settings = settings,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
+                        onDragActiveChange = onDragActiveChange,
                         modifier = Modifier.weight(1f)
                     )
                     SliderCell(
@@ -352,6 +367,7 @@ fun MechanicalControlPanel(
                         settings = settings,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
+                        onDragActiveChange = onDragActiveChange,
                         modifier = Modifier.weight(1f)
                     )
                     SliderCell(
@@ -359,6 +375,7 @@ fun MechanicalControlPanel(
                         settings = settings,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
+                        onDragActiveChange = onDragActiveChange,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -372,6 +389,7 @@ fun MechanicalControlPanel(
                         settings = settings,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
+                        onDragActiveChange = onDragActiveChange,
                         modifier = Modifier.weight(1f)
                     )
                     SliderCell(
@@ -379,6 +397,7 @@ fun MechanicalControlPanel(
                         settings = settings,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
+                        onDragActiveChange = onDragActiveChange,
                         modifier = Modifier.weight(1f)
                     )
                     SliderCell(
@@ -386,6 +405,7 @@ fun MechanicalControlPanel(
                         settings = settings,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
+                        onDragActiveChange = onDragActiveChange,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -400,6 +420,7 @@ private fun SliderCell(
     settings: EditorControlSettings,
     onParameterChange: (EditorControlParam, Float) -> Unit,
     onParameterReset: (EditorControlParam) -> Unit,
+    onDragActiveChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     MechanicalParameterSlider(
@@ -407,6 +428,7 @@ private fun SliderCell(
         value = settings.valueFor(param),
         onValueChange = { next -> onParameterChange(param, next) },
         onReset = { onParameterReset(param) },
+        onDragActiveChange = onDragActiveChange,
         modifier = modifier
     )
 }

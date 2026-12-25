@@ -101,6 +101,10 @@ fun HomeEditorScreen(
     controlsDataStore: EditorControlsDataStore,
     themeMode: TypecraftThemeMode,
     onToggleTheme: () -> Unit,
+    hostedInPager: Boolean = false,
+    onSliderDragActiveChange: (Boolean) -> Unit = {},
+    onSelectionActiveChange: (Boolean) -> Unit = {},
+    onVerticalScrollActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
@@ -269,6 +273,14 @@ fun HomeEditorScreen(
         }
     }
 
+    LaunchedEffect(activeValue.selection) {
+        onSelectionActiveChange(!activeValue.selection.collapsed)
+    }
+
+    LaunchedEffect(scrollState.isScrollInProgress) {
+        onVerticalScrollActiveChange(scrollState.isScrollInProgress)
+    }
+
     val wordCount = remember(titleValue.text, subtitleValue.text, bodyValue.text) {
         countWords(titleValue.text) + countWords(subtitleValue.text) + countWords(bodyValue.text)
     }
@@ -277,16 +289,24 @@ fun HomeEditorScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(colors.backgroundPrimary, colors.backgroundSecondary)
-                )
+            .then(
+                if (hostedInPager) {
+                    Modifier
+                } else {
+                    Modifier.background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(colors.backgroundPrimary, colors.backgroundSecondary)
+                        )
+                    )
+                }
             )
             .onSizeChanged { stageSize = it }
             .onGloballyPositioned { stageCoords = it }
     ) {
-        // Layer 0A: Procedural aged paper grain / obsidian texture
-        PaperGrainOverlay()
+        // Layer 0A: Procedural aged paper grain / obsidian texture (host renders when paged)
+        if (!hostedInPager) {
+            PaperGrainOverlay()
+        }
 
         // Layer 0B: Procedural translucent smoke/web filament texture (cached Paths, zero alloc)
         ProceduralSmokeWebOverlay(
@@ -375,15 +395,34 @@ fun HomeEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
+                .then(if (hostedInPager) Modifier else Modifier.safeDrawingPadding())
                 .imePadding()
         ) {
-            EditorTopHeader(
-                wordCount = wordCount,
-                charCount = charCount,
-                themeMode = themeMode,
-                onToggleTheme = onToggleTheme
-            )
+            if (hostedInPager) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = "TYPEWRITER SHEET",
+                        style = typography.controlLabel.copy(color = colors.inkMuted)
+                    )
+                    BasicText(
+                        text = "$wordCount W · $charCount C",
+                        style = typography.numericValue.copy(color = colors.inkSecondary)
+                    )
+                }
+            } else {
+                EditorTopHeader(
+                    wordCount = wordCount,
+                    charCount = charCount,
+                    themeMode = themeMode,
+                    onToggleTheme = onToggleTheme
+                )
+            }
 
             Box(
                 modifier = Modifier
@@ -505,7 +544,8 @@ fun HomeEditorScreen(
                     scope.launch {
                         controlsDataStore.savePanelExpanded(nextExpanded)
                     }
-                }
+                },
+                onDragActiveChange = onSliderDragActiveChange
             )
         }
     }

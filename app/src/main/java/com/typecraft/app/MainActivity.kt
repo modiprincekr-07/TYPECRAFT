@@ -6,7 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.typecraft.app.ui.screens.editor.HomeEditorScreen
+import com.typecraft.app.ui.screens.TypecraftStudioPagerHost
 import com.typecraft.app.ui.theme.TypecraftTheme
 
 class MainActivity : ComponentActivity() {
@@ -25,9 +25,10 @@ class MainActivity : ComponentActivity() {
 
             if (isInitialized) {
                 TypecraftTheme(themeMode = themeMode) {
-                    HomeEditorScreen(
+                    TypecraftStudioPagerHost(
                         controlsDataStore = controlsDataStore,
                         themeMode = themeMode,
+                        onSelectTheme = themeManager::setTheme,
                         onToggleTheme = themeManager::toggleTheme
                     )
                 }
