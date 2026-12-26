@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,6 +63,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +81,7 @@ import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlParam
 import com.typecraft.app.data.local.EditorControlSettings
 import com.typecraft.app.data.local.EditorControlsDataStore
+import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.engine.editor.CaretTracker
 import com.typecraft.app.engine.editor.EditorHistorySnapshot
 import com.typecraft.app.engine.editor.HeadingLevel
@@ -99,9 +104,16 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+enum class AutosaveStatus(val label: String) {
+    IDLE(""),
+    SAVING("SAVING..."),
+    SAVED("SAVED")
+}
 
 private enum class EditorFieldId {
     TITLE,
@@ -122,6 +134,9 @@ fun HomeEditorScreen(
     controlsDataStore: EditorControlsDataStore,
     themeMode: TypecraftThemeMode,
     onToggleTheme: () -> Unit,
+    notesRepository: NotesRepository? = null,
+    activeNoteId: Long? = null,
+    persistScope: CoroutineScope? = null,
     draftDataStore: ActiveDraftDataStore? = null,
     hostedInPager: Boolean = false,
     onSliderDragActiveChange: (Boolean) -> Unit = {},
@@ -133,6 +148,8 @@ fun HomeEditorScreen(
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
     val scope = rememberCoroutineScope()
+    val effectivePersistScope = persistScope ?: scope
+    val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val uriHandler = LocalUriHandler.current
     val viewConfiguration = LocalViewConfiguration.current
@@ -164,7 +181,10 @@ fun HomeEditorScreen(
     var activeField by remember { mutableStateOf(EditorFieldId.BODY) }
     var activeTypingStyles by remember { mutableStateOf(emptySet<InlineStyleType>()) }
     var isFormattingToolbarVisible by remember { mutableStateOf(true) }
-    var hasHydratedDraft by remember { mutableStateOf(draftDataStore == null) }
+    var hasHydratedDraft by remember { mutableStateOf(notesRepository == null) }
+    var loadedNoteId by remember { mutableStateOf<Long?>(null) }
+    var autosaveStatus by remember { mutableStateOf(AutosaveStatus.IDLE) }
+    var lastSavedSignature by remember { mutableStateOf<Triple<String, String, RichDocumentData>?>(null) }
 
     val undoRedoManager = remember { UndoRedoManager() }
     var canUndo by remember { mutableStateOf(false) }
@@ -232,15 +252,49 @@ fun HomeEditorScreen(
         editGeneration++
     }
 
-    // Hydrate saved rich note draft once on launch
-    LaunchedEffect(draftDataStore) {
-        if (draftDataStore != null && !hasHydratedDraft) {
-            val saved = draftDataStore.draftFlow.first()
-            titleValue = TextFieldValue(saved.title, TextRange(saved.title.length))
-            subtitleValue = TextFieldValue(saved.subtitle, TextRange(saved.subtitle.length))
-            bodyDoc = saved.body
-            bodyValue = rebuildBodyField(saved.body, TextRange(saved.body.text.length))
-            hasHydratedDraft = true
+    // Hydrate saved note from Room
+    LaunchedEffect(notesRepository, activeNoteId) {
+        if (notesRepository != null) {
+            val targetId = activeNoteId ?: return@LaunchedEffect
+
+            // Flush previous note synchronously before switching notes
+            val prevId = loadedNoteId
+            if (prevId != null && prevId != targetId && hasHydratedDraft) {
+                val curSig = Triple(titleValue.text, subtitleValue.text, bodyDoc)
+                if (curSig != lastSavedSignature) {
+                    notesRepository.saveNoteContent(
+                        noteId = prevId,
+                        title = titleValue.text,
+                        subtitle = subtitleValue.text,
+                        body = bodyDoc,
+                        cursorPosition = bodyValue.selection.end
+                    )
+                } else {
+                    notesRepository.updateCursorPosition(prevId, bodyValue.selection.end)
+                }
+            }
+
+            if (loadedNoteId != targetId) {
+                val hydrated = notesRepository.getNoteWithRelations(targetId)?.note
+                if (hydrated != null) {
+                    val doc = hydrated.toRichDocument()
+                    val restoredCursor = hydrated.cursorPosition.coerceIn(0, doc.text.length)
+                    titleValue = TextFieldValue(hydrated.title, TextRange(hydrated.title.length))
+                    subtitleValue = TextFieldValue(hydrated.subtitle, TextRange(hydrated.subtitle.length))
+                    bodyDoc = doc
+                    bodyValue = rebuildBodyField(doc, TextRange(restoredCursor))
+                    activeField = EditorFieldId.BODY
+                    activeTypingStyles = emptySet()
+                    undoRedoManager.clear()
+                    syncHistoryFlags()
+                    lastLineByField = emptyMap()
+                    loadedNoteId = hydrated.id
+                    lastSavedSignature = Triple(hydrated.title, hydrated.subtitle, doc)
+                    autosaveStatus = AutosaveStatus.SAVED
+                    hasHydratedDraft = true
+                    editGeneration++
+                }
+            }
         }
     }
 
@@ -255,17 +309,70 @@ fun HomeEditorScreen(
         }
     }
 
-    // Persist rich note draft automatically (debounced) across app restarts
-    LaunchedEffect(hasHydratedDraft, titleValue.text, subtitleValue.text, bodyDoc) {
-        if (draftDataStore != null && hasHydratedDraft) {
-            delay(350L)
-            draftDataStore.saveDraft(
-                RichNoteDraft(
-                    title = titleValue.text,
-                    subtitle = subtitleValue.text,
-                    body = bodyDoc
-                )
+    // Debounced 400ms Room autosave
+    LaunchedEffect(hasHydratedDraft, loadedNoteId, titleValue.text, subtitleValue.text, bodyDoc) {
+        if (!hasHydratedDraft) return@LaunchedEffect
+        val currentSig = Triple(titleValue.text, subtitleValue.text, bodyDoc)
+        if (notesRepository != null) {
+            val noteId = loadedNoteId ?: return@LaunchedEffect
+            if (currentSig == lastSavedSignature) return@LaunchedEffect
+            autosaveStatus = AutosaveStatus.SAVING
+            delay(400L)
+            notesRepository.saveNoteContent(
+                noteId = noteId,
+                title = titleValue.text,
+                subtitle = subtitleValue.text,
+                body = bodyDoc,
+                cursorPosition = bodyValue.selection.end
             )
+            lastSavedSignature = currentSig
+            autosaveStatus = AutosaveStatus.SAVED
+        }
+    }
+
+    // Persist cursor position cleanly across reopens even without text edits
+    LaunchedEffect(hasHydratedDraft, loadedNoteId, bodyValue.selection.end) {
+        if (notesRepository != null && hasHydratedDraft) {
+            val noteId = loadedNoteId ?: return@LaunchedEffect
+            delay(450L)
+            notesRepository.updateCursorPosition(noteId, bodyValue.selection.end)
+        }
+    }
+
+    // Immediate lifecycle-safe flush on ON_PAUSE / ON_STOP
+    val latestFlushNoteId by rememberUpdatedState(loadedNoteId)
+    val latestFlushTitle by rememberUpdatedState(titleValue.text)
+    val latestFlushSubtitle by rememberUpdatedState(subtitleValue.text)
+    val latestFlushDoc by rememberUpdatedState(bodyDoc)
+    val latestFlushCursor by rememberUpdatedState(bodyValue.selection.end)
+    val latestFlushReady by rememberUpdatedState(hasHydratedDraft)
+
+    DisposableEffect(lifecycleOwner, notesRepository) {
+        val observer = LifecycleEventObserver { _, event ->
+            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
+                notesRepository != null &&
+                latestFlushReady
+            ) {
+                val noteId = latestFlushNoteId ?: return@LifecycleEventObserver
+                val t = latestFlushTitle
+                val s = latestFlushSubtitle
+                val d = latestFlushDoc
+                val c = latestFlushCursor
+                effectivePersistScope.launch {
+                    notesRepository.saveNoteContent(
+                        noteId = noteId,
+                        title = t,
+                        subtitle = s,
+                        body = d,
+                        cursorPosition = c
+                    )
+                    notesRepository.setActiveNoteId(noteId)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -621,6 +728,30 @@ fun HomeEditorScreen(
                             text = "TYPEWRITER SHEET",
                             style = typography.controlLabel.copy(color = colors.inkMuted)
                         )
+                        if (autosaveStatus != AutosaveStatus.IDLE) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (autosaveStatus == AutosaveStatus.SAVING) {
+                                            colors.capsuleAccent
+                                        } else {
+                                            colors.inkMuted.copy(alpha = 0.65f)
+                                        }
+                                    )
+                            )
+                            BasicText(
+                                text = autosaveStatus.label,
+                                style = typography.controlLabel.copy(
+                                    color = if (autosaveStatus == AutosaveStatus.SAVING) {
+                                        colors.capsuleAccent
+                                    } else {
+                                        colors.inkMuted
+                                    }
+                                )
+                            )
+                        }
                         val fmtInteraction = remember { MutableInteractionSource() }
                         BasicText(
                             text = if (isFormattingToolbarVisible) "FMT·ON" else "FMT·OFF",

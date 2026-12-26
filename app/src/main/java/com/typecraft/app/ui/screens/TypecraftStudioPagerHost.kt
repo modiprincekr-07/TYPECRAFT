@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
+import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.ui.components.PaperGrainOverlay
 import com.typecraft.app.ui.components.TypecraftPage
 import com.typecraft.app.ui.components.VintagePageIndicatorBar
@@ -39,11 +40,12 @@ import com.typecraft.app.ui.screens.vault.PinnedVaultScreen
 import com.typecraft.app.ui.theme.TypecraftTheme
 import com.typecraft.app.ui.theme.TypecraftThemeMode
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
  * Computes whether [HorizontalPager] should allow horizontal swipes without fighting
- * active slider drags, text selection handle drags, or active vertical paper scrolling.
+ * active slider drags, text selection handle drags, or active vertical/horizontal child scrolling.
  */
 internal fun shouldEnablePagerSwipe(
     isSliderDragging: Boolean,
@@ -61,6 +63,8 @@ internal fun shouldEnablePagerSwipe(
 fun TypecraftStudioPagerHost(
     controlsDataStore: EditorControlsDataStore,
     draftDataStore: ActiveDraftDataStore,
+    notesRepository: NotesRepository,
+    persistScope: CoroutineScope,
     themeMode: TypecraftThemeMode,
     onSelectTheme: (TypecraftThemeMode) -> Unit,
     onToggleTheme: () -> Unit,
@@ -76,25 +80,40 @@ fun TypecraftStudioPagerHost(
         pageCount = { TypecraftPage.entries.size }
     )
 
+    var activeNoteId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(notesRepository) {
+        activeNoteId = notesRepository.resolveInitialActiveNoteId()
+    }
+
+    // If the currently open note gets trashed or permanently deleted from Library, switch cleanly
+    LaunchedEffect(pagerState.settledPage, activeNoteId) {
+        if (pagerState.settledPage != TypecraftPage.TYPE.index) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        } else {
+            val currentId = activeNoteId
+            if (currentId != null) {
+                val existing = notesRepository.getNoteWithRelations(currentId)?.note
+                if (existing == null || existing.isTrashed) {
+                    activeNoteId = notesRepository.resolveInitialActiveNoteId()
+                }
+            }
+        }
+    }
+
     var isSliderDragging by remember { mutableStateOf(false) }
     var isSelectionActive by remember { mutableStateOf(false) }
     var isEditorVerticalScrolling by remember { mutableStateOf(false) }
     var isToolbarScrolling by remember { mutableStateOf(false) }
+    var isLibraryChildScrolling by remember { mutableStateOf(false) }
 
     val pagerSwipeEnabled = shouldEnablePagerSwipe(
         isSliderDragging = isSliderDragging,
         isSelectionActive = isSelectionActive,
         isEditorVerticalScrolling = isEditorVerticalScrolling,
-        isToolbarScrolling = isToolbarScrolling
+        isToolbarScrolling = isToolbarScrolling || isLibraryChildScrolling
     )
-
-    // Dismiss IME cleanly when navigating away from the Editor
-    LaunchedEffect(pagerState.settledPage) {
-        if (pagerState.settledPage != TypecraftPage.TYPE.index) {
-            focusManager.clearFocus()
-            keyboardController?.hide()
-        }
-    }
 
     val pagerFlingBehavior = PagerDefaults.flingBehavior(
         state = pagerState,
@@ -129,7 +148,6 @@ fun TypecraftStudioPagerHost(
             val parallaxCenterX = size.width * 0.5f - deltaFromEditor * size.width * 0.28f
             val horizonY = size.height * 0.64f
 
-            // Ambient tungsten parallax wash so page transitions feel spatially continuous
             val glowRadius = size.maxDimension * 0.68f
             drawCircle(
                 brush = Brush.radialGradient(
@@ -149,7 +167,6 @@ fun TypecraftStudioPagerHost(
                 center = Offset(parallaxCenterX, horizonY)
             )
 
-            // Subtle continuous brushed-metal horizon echo during inter-page swipes
             val interPageProgress = abs(pagerState.currentPageOffsetFraction)
             if (interPageProgress > 0.01f) {
                 val railEchoAlpha = (interPageProgress * 0.38f).coerceIn(0f, 0.32f)
@@ -191,16 +208,39 @@ fun TypecraftStudioPagerHost(
                     TypecraftPage.PINNED.index -> PinnedVaultScreen()
                     TypecraftPage.TYPE.index -> HomeEditorScreen(
                         controlsDataStore = controlsDataStore,
-                        draftDataStore = draftDataStore,
                         themeMode = themeMode,
                         onToggleTheme = onToggleTheme,
+                        notesRepository = notesRepository,
+                        activeNoteId = activeNoteId,
+                        persistScope = persistScope,
+                        draftDataStore = draftDataStore,
                         hostedInPager = true,
                         onSliderDragActiveChange = { active -> isSliderDragging = active },
                         onSelectionActiveChange = { active -> isSelectionActive = active },
                         onVerticalScrollActiveChange = { active -> isEditorVerticalScrolling = active },
                         onToolbarScrollActiveChange = { active -> isToolbarScrolling = active }
                     )
-                    TypecraftPage.ARCHIVE.index -> LibraryScreen()
+                    TypecraftPage.ARCHIVE.index -> LibraryScreen(
+                        notesRepository = notesRepository,
+                        activeNoteId = activeNoteId,
+                        onOpenNote = { noteId ->
+                            scope.launch {
+                                notesRepository.setActiveNoteId(noteId)
+                                activeNoteId = noteId
+                                pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+                            }
+                        },
+                        onCreateNewNote = {
+                            scope.launch {
+                                val newId = notesRepository.createBlankNote()
+                                activeNoteId = newId
+                                pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+                            }
+                        },
+                        onHorizontalChildScrollChange = { active ->
+                            isLibraryChildScrolling = active
+                        }
+                    )
                     TypecraftPage.SETTINGS.index -> SettingsScreen(
                         themeMode = themeMode,
                         onSelectTheme = onSelectTheme

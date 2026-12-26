@@ -1,116 +1,727 @@
 package com.typecraft.app.ui.screens.library
 
+import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.typecraft.app.data.local.NoteWithRelations
+import com.typecraft.app.data.repository.LibraryQueryEngine
+import com.typecraft.app.data.repository.LibraryQueryState
+import com.typecraft.app.data.repository.LibraryQuickFilter
+import com.typecraft.app.data.repository.LibrarySortOrder
+import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.ui.theme.TypecraftTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
- * Page 2 (Swipe Right from Editor): Notes Archive, Search, Categories, and Labels shell.
- * Full Room-backed search, filtering, and note management will be wired in Part 6.
+ * Page 2 (Swipe Right from Editor): Vintage Mechanical Notes Library with Room-backed search,
+ * quick filters, Category & multi-Label management, sorting, Grid/List toggle, and note actions.
  */
 @Composable
 fun LibraryScreen(
+    notesRepository: NotesRepository? = null,
+    activeNoteId: Long? = null,
+    onOpenNote: (Long) -> Unit = {},
+    onCreateNewNote: () -> Unit = {},
+    onHorizontalChildScrollChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val allNotes by (notesRepository?.allNotes?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
+    val categories by (notesRepository?.categories?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
+    val labels by (notesRepository?.labels?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
+
+    var queryState by remember { mutableStateOf(LibraryQueryState()) }
+    var actionTargetNoteId by remember { mutableStateOf<Long?>(null) }
+    var deleteConfirmTarget by remember { mutableStateOf<NoteWithRelations?>(null) }
+    var showCategoryManager by remember { mutableStateOf(false) }
+    var showLabelManager by remember { mutableStateOf(false) }
+
+    val quickFilterScroll = rememberScrollState()
+    val categoryScroll = rememberScrollState()
+    val labelScroll = rememberScrollState()
+
+    LaunchedEffect(
+        quickFilterScroll.isScrollInProgress,
+        categoryScroll.isScrollInProgress,
+        labelScroll.isScrollInProgress
+    ) {
+        onHorizontalChildScrollChange(
+            quickFilterScroll.isScrollInProgress ||
+                categoryScroll.isScrollInProgress ||
+                labelScroll.isScrollInProgress
+        )
+    }
+
+    val displayedNotes = remember(allNotes, queryState) {
+        LibraryQueryEngine.filterAndSort(allNotes, queryState)
+    }
+    val actionTargetItem = remember(allNotes, actionTargetNoteId) {
+        allNotes.firstOrNull { it.note.id == actionTargetNoteId }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        BasicText(
-            text = "LIBRARY // INDEX CABINET",
-            style = typography.metadata.copy(color = colors.inkSecondary)
-        )
-        BasicText(
-            text = "Notes Archive",
-            style = typography.title.copy(color = colors.inkPrimary)
-        )
-        BasicText(
-            text = "Indexed drafts, categories, labels, and instant full-text lookup.",
-            style = typography.subtitle.copy(color = colors.inkSecondary)
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.32f)
-                .height(1.dp)
-                .background(colors.hairlineBorder.copy(alpha = 0.7f))
-        )
-
+        // Header + Prominent "+ NEW NOTE" button + Grid/List toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf("ALL", "DRAFTS", "LABELS").forEach { tab ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BasicText(
+                    text = "LIBRARY // ${displayedNotes.size} SHEETS",
+                    style = typography.metadata.copy(color = colors.inkSecondary)
+                )
+                BasicText(
+                    text = "Notes Archive",
+                    style = typography.h1.copy(color = colors.inkPrimary)
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Grid / List Toggle
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(colors.railMetalBase.copy(alpha = 0.75f))
-                        .border(1.dp, colors.hairlineBorder, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(colors.railMetalBase)
+                        .border(1.dp, colors.railMetalHighlight.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                        .clickable(role = Role.Switch) {
+                            queryState = queryState.copy(isGridLayout = !queryState.isGridLayout)
+                        }
+                        .semantics {
+                            contentDescription = if (queryState.isGridLayout) {
+                                "Switch to list layout"
+                            } else {
+                                "Switch to grid layout"
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
+                    Icon(
+                        imageVector = if (queryState.isGridLayout) {
+                            Icons.AutoMirrored.Rounded.ViewList
+                        } else {
+                            Icons.Rounded.GridView
+                        },
+                        contentDescription = null,
+                        tint = colors.inkPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                // Prominent "+ NEW NOTE" mechanical action
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(colors.capsuleBody)
+                        .border(1.dp, colors.capsuleAccent, RoundedCornerShape(9.dp))
+                        .clickable(role = Role.Button, onClick = onCreateNewNote)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = colors.capsuleAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
                     BasicText(
-                        text = tab,
-                        style = typography.controlLabel.copy(color = colors.inkSecondary)
+                        text = "NEW NOTE",
+                        style = typography.controlLabel.copy(color = colors.inkPrimary)
                     )
                 }
             }
         }
 
-        Column(
+        // Recessed Search Tray
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceElevated.copy(alpha = 0.62f))
-                .border(1.dp, colors.hairlineBorder.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceInset)
+                .border(1.dp, colors.hairlineBorder, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+            BasicTextField(
+                value = queryState.searchQuery,
+                onValueChange = { next -> queryState = queryState.copy(searchQuery = next) },
+                textStyle = typography.body.copy(color = colors.inkPrimary),
+                cursorBrush = SolidColor(colors.caretColor),
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    if (queryState.searchQuery.isEmpty()) {
+                        BasicText(
+                            text = "Search title, subtitle, or body...",
+                            style = typography.body.copy(color = colors.inkMuted)
+                        )
+                    }
+                    inner()
+                }
+            )
+            if (queryState.searchQuery.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear search",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable(role = Role.Button) {
+                            queryState = queryState.copy(searchQuery = "")
+                        }
+                )
+            }
+        }
+
+        // Quick Filter Chips + Sort Order button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(quickFilterScroll),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LibraryQuickFilter.entries.forEach { filter ->
+                    VintageSelectChip(
+                        label = filter.label,
+                        selected = queryState.quickFilter == filter,
+                        onClick = { queryState = queryState.copy(quickFilter = filter) }
+                    )
+                }
+            }
+
+            // Sort cycle button
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.railMetalBase)
+                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) {
+                        val entries = LibrarySortOrder.entries
+                        val nextSort = entries[(queryState.sortOrder.ordinal + 1) % entries.size]
+                        queryState = queryState.copy(sortOrder = nextSort)
+                    }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                    contentDescription = "Cycle sort order",
+                    tint = colors.capsuleAccent,
+                    modifier = Modifier.size(13.dp)
+                )
+                BasicText(
+                    text = queryState.sortOrder.label,
+                    style = typography.controlLabel.copy(color = colors.inkPrimary)
+                )
+            }
+        }
+
+        // Category Filter + Management Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(categoryScroll),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VintageSelectChip(
+                label = "ALL CATEGORIES",
+                selected = queryState.selectedCategoryId == null,
+                onClick = { queryState = queryState.copy(selectedCategoryId = null) }
+            )
+            categories.forEach { category ->
+                VintageSelectChip(
+                    label = category.name,
+                    selected = queryState.selectedCategoryId == category.id,
+                    dotColor = parseHexColorOrFallback(category.subtleColorHex, colors.capsuleAccent),
+                    onClick = {
+                        val nextId = if (queryState.selectedCategoryId == category.id) null else category.id
+                        queryState = queryState.copy(selectedCategoryId = nextId)
+                    }
+                )
+            }
+            VintageSelectChip(
+                label = "⚙ CATEGORIES",
+                selected = false,
+                onClick = { showCategoryManager = true }
+            )
+        }
+
+        // Multi-Label Filter + Management Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(labelScroll),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEach { label ->
+                val selected = label.id in queryState.selectedLabelIds
+                VintageSelectChip(
+                    label = "#${label.name}",
+                    selected = selected,
+                    onClick = {
+                        val nextSet = if (selected) {
+                            queryState.selectedLabelIds - label.id
+                        } else {
+                            queryState.selectedLabelIds + label.id
+                        }
+                        queryState = queryState.copy(selectedLabelIds = nextSet)
+                    }
+                )
+            }
+            VintageSelectChip(
+                label = "⚙ LABELS",
+                selected = false,
+                onClick = { showLabelManager = true }
+            )
+        }
+
+        // Notes List / Grid
+        if (displayedNotes.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceElevated.copy(alpha = 0.52f))
+                    .border(1.dp, colors.hairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BasicText(
+                        text = "NO MATCHING SHEETS",
+                        style = typography.controlLabel.copy(color = colors.capsuleAccent)
+                    )
+                    BasicText(
+                        text = "Adjust filters or press + NEW NOTE to feed a fresh page.",
+                        style = typography.subtitle.copy(color = colors.inkSecondary)
+                    )
+                }
+            }
+        } else if (queryState.isGridLayout) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(displayedNotes, key = { it.note.id }) { item ->
+                    VintageNoteCard(
+                        item = item,
+                        isActiveInEditor = item.note.id == activeNoteId,
+                        compactGrid = true,
+                        onTap = {
+                            if (item.note.isTrashed) {
+                                actionTargetNoteId = item.note.id
+                            } else {
+                                onOpenNote(item.note.id)
+                            }
+                        },
+                        onMoreClick = { actionTargetNoteId = item.note.id }
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(displayedNotes, key = { it.note.id }) { item ->
+                    VintageNoteCard(
+                        item = item,
+                        isActiveInEditor = item.note.id == activeNoteId,
+                        compactGrid = false,
+                        onTap = {
+                            if (item.note.isTrashed) {
+                                actionTargetNoteId = item.note.id
+                            } else {
+                                onOpenNote(item.note.id)
+                            }
+                        },
+                        onMoreClick = { actionTargetNoteId = item.note.id }
+                    )
+                }
+            }
+        }
+    }
+
+    // Note Actions Dialog
+    if (actionTargetItem != null && notesRepository != null) {
+        VintageNoteActionsDialog(
+            item = actionTargetItem,
+            categories = categories,
+            labels = labels,
+            onDismiss = { actionTargetNoteId = null },
+            onOpenInEditor = { onOpenNote(actionTargetItem.note.id) },
+            onTogglePinInApp = {
+                scope.launch { notesRepository.togglePinInApp(actionTargetItem.note.id) }
+            },
+            onToggleNotificationPin = {
+                scope.launch { notesRepository.toggleNotificationPin(actionTargetItem.note.id) }
+            },
+            onToggleFavourite = {
+                scope.launch { notesRepository.toggleFavourite(actionTargetItem.note.id) }
+            },
+            onAssignCategory = { catId ->
+                scope.launch { notesRepository.assignCategory(actionTargetItem.note.id, catId) }
+            },
+            onToggleLabel = { labelId ->
+                scope.launch { notesRepository.toggleLabelForNote(actionTargetItem.note.id, labelId) }
+            },
+            onDuplicate = {
+                scope.launch { notesRepository.duplicateNote(actionTargetItem.note.id) }
+            },
+            onShare = {
+                val shareText = notesRepository.formatShareText(actionTargetItem)
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, actionTargetItem.note.title)
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Share Note"))
+            },
+            onToggleArchive = {
+                scope.launch {
+                    notesRepository.setArchived(
+                        actionTargetItem.note.id,
+                        !actionTargetItem.note.isArchived
+                    )
+                }
+            },
+            onMoveToTrash = {
+                scope.launch { notesRepository.moveToTrash(actionTargetItem.note.id) }
+            },
+            onRestore = {
+                scope.launch { notesRepository.restoreFromTrash(actionTargetItem.note.id) }
+            },
+            onRequestPermanentDelete = {
+                deleteConfirmTarget = actionTargetItem
+            }
+        )
+    }
+
+    // Permanent Delete Confirmation Dialog
+    val pendingDelete = deleteConfirmTarget
+    if (pendingDelete != null && notesRepository != null) {
+        VintageConfirmDeleteDialog(
+            noteTitle = pendingDelete.note.title,
+            onDismiss = { deleteConfirmTarget = null },
+            onConfirmDelete = {
+                deleteConfirmTarget = null
+                scope.launch {
+                    notesRepository.deleteNotePermanently(pendingDelete.note.id)
+                }
+            }
+        )
+    }
+
+    // Category Manager Dialog
+    if (showCategoryManager && notesRepository != null) {
+        VintageCategoryManagerDialog(
+            categories = categories,
+            onDismiss = { showCategoryManager = false },
+            onCreate = { name, icon, colorHex ->
+                scope.launch { notesRepository.createCategory(name, icon, colorHex) }
+            },
+            onRename = { id, newName ->
+                scope.launch { notesRepository.renameCategory(id, newName) }
+            },
+            onDelete = { id ->
+                if (queryState.selectedCategoryId == id) {
+                    queryState = queryState.copy(selectedCategoryId = null)
+                }
+                scope.launch { notesRepository.deleteCategory(id) }
+            }
+        )
+    }
+
+    // Multi-Label Manager Dialog
+    if (showLabelManager && notesRepository != null) {
+        VintageLabelManagerDialog(
+            labels = labels,
+            onDismiss = { showLabelManager = false },
+            onCreate = { name ->
+                scope.launch { notesRepository.createLabel(name) }
+            },
+            onRename = { id, newName ->
+                scope.launch { notesRepository.renameLabel(id, newName) }
+            },
+            onDelete = { id ->
+                if (id in queryState.selectedLabelIds) {
+                    queryState = queryState.copy(selectedLabelIds = queryState.selectedLabelIds - id)
+                }
+                scope.launch { notesRepository.deleteLabel(id) }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VintageNoteCard(
+    item: NoteWithRelations,
+    isActiveInEditor: Boolean,
+    compactGrid: Boolean,
+    onTap: () -> Unit,
+    onMoreClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val note = item.note
+    val interaction = remember { MutableInteractionSource() }
+    val timestampText = remember(note.updatedAt) {
+        SimpleDateFormat("MMM d · HH:mm", Locale.US).format(Date(note.updatedAt))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceElevated.copy(alpha = 0.72f))
+            .border(
+                width = 1.dp,
+                color = if (isActiveInEditor) colors.capsuleAccent else colors.hairlineBorder,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onTap,
+                onLongClick = onMoreClick
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (note.isPinnedInApp) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = "Pinned",
+                        tint = colors.capsuleAccent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                if (note.isNotificationPinned) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = "Notification pinned",
+                        tint = colors.capsuleAccent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                if (note.isFavourite) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "Favourite",
+                        tint = colors.capsuleAccent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                if (item.category != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = categoryIconFor(item.category.monochromeIcon),
+                            contentDescription = null,
+                            tint = parseHexColorOrFallback(
+                                item.category.subtleColorHex,
+                                colors.inkSecondary
+                            ),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        BasicText(
+                            text = item.category.name.uppercase(Locale.US),
+                            style = typography.controlLabel.copy(color = colors.inkSecondary),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    BasicText(
+                        text = timestampText,
+                        style = typography.numericValue.copy(color = colors.inkMuted)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onMoreClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Note actions",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        BasicText(
+            text = note.title.ifBlank { "Untitled Note" },
+            style = typography.h2.copy(
+                color = if (note.title.isBlank()) colors.inkSecondary else colors.inkPrimary
+            ),
+            maxLines = if (compactGrid) 2 else 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (note.subtitle.isNotBlank()) {
+            BasicText(
+                text = note.subtitle,
+                style = typography.subtitle.copy(color = colors.inkSecondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        val preview = note.notificationPreview.ifBlank { note.contentPlain }
+        if (preview.isNotBlank()) {
+            BasicText(
+                text = preview,
+                style = typography.body.copy(color = colors.inkSecondary),
+                maxLines = if (compactGrid) 3 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (item.labels.isNotEmpty() || item.category != null) {
+            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BasicText(
-                    text = "ARCHIVED SHEETS",
-                    style = typography.controlLabel.copy(color = colors.capsuleAccent)
-                )
-                BasicText(
-                    text = "00",
-                    style = typography.numericValue.copy(color = colors.inkSecondary)
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    item.labels.take(if (compactGrid) 2 else 4).forEach { label ->
+                        BasicText(
+                            text = "#${label.name}",
+                            style = typography.controlLabel.copy(color = colors.capsuleAccent),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (item.category != null) {
+                    BasicText(
+                        text = timestampText,
+                        style = typography.numericValue.copy(color = colors.inkMuted)
+                    )
+                }
             }
-            BasicText(
-                text = "Your filed notes, tags, and search index will appear here.",
-                style = typography.body.copy(color = colors.inkSecondary)
-            )
         }
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        BasicText(
-            text = "← SWIPE LEFT FOR TYPEWRITER  ·  RIGHT FOR STUDIO",
-            style = typography.controlLabel.copy(color = colors.inkMuted)
-        )
     }
 }

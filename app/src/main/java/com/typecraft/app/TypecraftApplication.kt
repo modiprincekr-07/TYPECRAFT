@@ -4,6 +4,8 @@ import android.app.Application
 import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.data.local.ThemePreferencesDataStore
+import com.typecraft.app.data.local.TypecraftDatabase
+import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.ui.theme.ThemeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 
 class TypecraftApplication : Application() {
 
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val themePreferencesDataStore: ThemePreferencesDataStore by lazy {
         ThemePreferencesDataStore(applicationContext)
@@ -23,6 +25,19 @@ class TypecraftApplication : Application() {
 
     val activeDraftDataStore: ActiveDraftDataStore by lazy {
         ActiveDraftDataStore(applicationContext)
+    }
+
+    val database: TypecraftDatabase by lazy {
+        TypecraftDatabase.getInstance(applicationContext)
+    }
+
+    val notesRepository: NotesRepository by lazy {
+        NotesRepository(
+            noteDao = database.noteDao(),
+            categoryDao = database.categoryDao(),
+            labelDao = database.labelDao(),
+            draftDataStore = activeDraftDataStore
+        )
     }
 
     val themeManager: ThemeManager by lazy {

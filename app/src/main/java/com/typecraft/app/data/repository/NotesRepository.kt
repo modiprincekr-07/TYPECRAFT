@@ -1,0 +1,266 @@
+package com.typecraft.app.data.repository
+
+import com.typecraft.app.data.local.ActiveDraftDataStore
+import com.typecraft.app.data.local.CategoryDao
+import com.typecraft.app.data.local.CategoryEntity
+import com.typecraft.app.data.local.LabelDao
+import com.typecraft.app.data.local.LabelEntity
+import com.typecraft.app.data.local.NoteDao
+import com.typecraft.app.data.local.NoteEntity
+import com.typecraft.app.data.local.NoteLabelCrossRef
+import com.typecraft.app.data.local.NoteWithRelations
+import com.typecraft.app.engine.editor.RichDocumentData
+import com.typecraft.app.engine.editor.RichTextSerializer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Offline-first repository coordinating Room persistence for Notes, Categories, and Labels,
+ * plus active note resolution and Part 5 draft migration.
+ */
+class NotesRepository(
+    private val noteDao: NoteDao,
+    private val categoryDao: CategoryDao,
+    private val labelDao: LabelDao,
+    private val draftDataStore: ActiveDraftDataStore,
+    private val clockMs: () -> Long = { System.currentTimeMillis() }
+) {
+    private val initMutex = Mutex()
+
+    val allNotes: Flow<List<NoteWithRelations>> = noteDao.observeAllNotesWithRelations()
+    val categories: Flow<List<CategoryEntity>> = categoryDao.observeCategories()
+    val labels: Flow<List<LabelEntity>> = labelDao.observeLabels()
+
+    fun observeNote(noteId: Long): Flow<NoteWithRelations?> = noteDao.observeNoteWithRelations(noteId)
+
+    suspend fun getNoteWithRelations(noteId: Long): NoteWithRelations? =
+        noteDao.getNoteWithRelationsById(noteId)
+
+    /**
+     * Resolves the launch note ID cleanly: migrates any pending Part 5 draft first,
+     * restores the last active note if valid, falls back to most recent active note,
+     * or creates a clean blank sheet in Room.
+     */
+    suspend fun resolveInitialActiveNoteId(): Long = initMutex.withLock {
+        val pendingLegacyDraft = draftDataStore.consumePendingLegacyDraft()
+        if (pendingLegacyDraft != null) {
+            val now = clockMs()
+            val migratedEntity = NoteEntity.fromRichContent(
+                title = pendingLegacyDraft.title,
+                subtitle = pendingLegacyDraft.subtitle,
+                body = pendingLegacyDraft.body,
+                cursorPosition = pendingLegacyDraft.body.text.length,
+                createdAt = now,
+                updatedAt = now
+            )
+            val newId = noteDao.upsertNote(migratedEntity)
+            draftDataStore.markLegacyDraftMigrated(newId)
+            return newId
+        }
+        draftDataStore.markLegacyDraftMigrated(null)
+
+        val savedId = draftDataStore.getActiveNoteId()
+        if (savedId != null) {
+            val existing = noteDao.getNoteById(savedId)
+            if (existing != null && !existing.isTrashed) {
+                return existing.id
+            }
+        }
+
+        val recent = noteDao.getMostRecentActiveNote()
+        if (recent != null) {
+            draftDataStore.saveActiveNoteId(recent.id)
+            return recent.id
+        }
+
+        val freshId = createBlankNoteInternal()
+        draftDataStore.saveActiveNoteId(freshId)
+        return freshId
+    }
+
+    suspend fun setActiveNoteId(noteId: Long) {
+        draftDataStore.saveActiveNoteId(noteId)
+    }
+
+    suspend fun createBlankNote(): Long {
+        val id = createBlankNoteInternal()
+        draftDataStore.saveActiveNoteId(id)
+        return id
+    }
+
+    private suspend fun createBlankNoteInternal(): Long {
+        val now = clockMs()
+        return noteDao.upsertNote(
+            NoteEntity(
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun saveNoteContent(
+        noteId: Long,
+        title: String,
+        subtitle: String,
+        body: RichDocumentData,
+        cursorPosition: Int
+    ) {
+        val existing = noteDao.getNoteById(noteId) ?: return
+        val now = clockMs()
+        val updated = existing.copy(
+            title = title,
+            subtitle = subtitle,
+            contentRich = RichTextSerializer.serialize(body),
+            contentPlain = body.text,
+            notificationPreview = RichTextSerializer.toPlainTextPreview(subtitle, body),
+            cursorPosition = cursorPosition.coerceIn(0, body.text.length),
+            updatedAt = now
+        )
+        noteDao.updateNote(updated)
+    }
+
+    suspend fun updateCursorPosition(noteId: Long, cursorPosition: Int) {
+        val existing = noteDao.getNoteById(noteId) ?: return
+        val clamped = cursorPosition.coerceIn(0, existing.contentPlain.length)
+        if (existing.cursorPosition != clamped) {
+            noteDao.updateNote(existing.copy(cursorPosition = clamped))
+        }
+    }
+
+    suspend fun duplicateNote(noteId: Long): Long? {
+        val source = noteDao.getNoteWithRelationsById(noteId) ?: return null
+        val now = clockMs()
+        val baseTitle = source.note.title.trim()
+        val copyTitle = if (baseTitle.isEmpty()) "Untitled Copy" else "$baseTitle (Copy)"
+        val duplicatedId = noteDao.upsertNote(
+            source.note.copy(
+                id = 0L,
+                title = copyTitle,
+                isPinnedInApp = false,
+                isNotificationPinned = false,
+                isTrashed = false,
+                trashedAt = null,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        for (label in source.labels) {
+            labelDao.addNoteLabelCrossRef(NoteLabelCrossRef(noteId = duplicatedId, labelId = label.id))
+        }
+        return duplicatedId
+    }
+
+    suspend fun togglePinInApp(noteId: Long) {
+        val existing = noteDao.getNoteById(noteId) ?: return
+        noteDao.setPinnedInApp(noteId, !existing.isPinnedInApp, clockMs())
+    }
+
+    suspend fun toggleNotificationPin(noteId: Long) {
+        val existing = noteDao.getNoteById(noteId) ?: return
+        noteDao.setNotificationPinned(noteId, !existing.isNotificationPinned, clockMs())
+    }
+
+    suspend fun toggleFavourite(noteId: Long) {
+        val existing = noteDao.getNoteById(noteId) ?: return
+        noteDao.setFavourite(noteId, !existing.isFavourite, clockMs())
+    }
+
+    suspend fun setArchived(noteId: Long, archived: Boolean) {
+        noteDao.setArchived(noteId, archived, clockMs())
+    }
+
+    suspend fun moveToTrash(noteId: Long) {
+        noteDao.moveToTrash(noteId, clockMs())
+    }
+
+    suspend fun restoreFromTrash(noteId: Long) {
+        noteDao.restoreFromTrash(noteId, clockMs())
+    }
+
+    suspend fun deleteNotePermanently(noteId: Long) {
+        noteDao.deleteNoteById(noteId)
+    }
+
+    suspend fun assignCategory(noteId: Long, categoryId: Long?) {
+        noteDao.assignCategory(noteId, categoryId, clockMs())
+    }
+
+    suspend fun createCategory(
+        name: String,
+        monochromeIcon: String = "folder",
+        subtleColorHex: String = "#FFB74D"
+    ): Long? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val order = categoryDao.nextSortOrder()
+        return categoryDao.insertCategory(
+            CategoryEntity(
+                name = clean,
+                monochromeIcon = monochromeIcon,
+                subtleColorHex = subtleColorHex,
+                sortOrder = order
+            )
+        )
+    }
+
+    suspend fun renameCategory(categoryId: Long, newName: String) {
+        val clean = newName.trim()
+        if (clean.isNotEmpty()) {
+            categoryDao.renameCategory(categoryId, clean)
+        }
+    }
+
+    suspend fun deleteCategory(categoryId: Long) {
+        categoryDao.deleteCategory(categoryId)
+    }
+
+    suspend fun createLabel(name: String): Long? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val order = labelDao.nextSortOrder()
+        return labelDao.insertLabel(
+            LabelEntity(
+                name = clean,
+                sortOrder = order
+            )
+        )
+    }
+
+    suspend fun renameLabel(labelId: Long, newName: String) {
+        val clean = newName.trim()
+        if (clean.isNotEmpty()) {
+            labelDao.renameLabel(labelId, clean)
+        }
+    }
+
+    suspend fun deleteLabel(labelId: Long) {
+        labelDao.deleteLabel(labelId)
+    }
+
+    suspend fun toggleLabelForNote(noteId: Long, labelId: Long) {
+        val current = labelDao.getLabelIdsForNote(noteId)
+        if (labelId in current) {
+            labelDao.removeNoteLabelCrossRef(noteId, labelId)
+        } else {
+            labelDao.addNoteLabelCrossRef(NoteLabelCrossRef(noteId = noteId, labelId = labelId))
+        }
+    }
+
+    fun formatShareText(item: NoteWithRelations): String = buildString {
+        val title = item.note.title.trim()
+        val subtitle = item.note.subtitle.trim()
+        val body = item.note.contentPlain.trim()
+        if (title.isNotEmpty()) {
+            append(title)
+            if (subtitle.isNotEmpty() || body.isNotEmpty()) append('\n')
+        }
+        if (subtitle.isNotEmpty()) {
+            append(subtitle)
+            if (body.isNotEmpty()) append("\n\n")
+        } else if (title.isNotEmpty() && body.isNotEmpty()) {
+            append('\n')
+        }
+        append(body)
+    }
+}

@@ -1,31 +1,53 @@
 package com.typecraft.app.data.local
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.typecraft.app.engine.editor.RichDocumentData
 import com.typecraft.app.engine.editor.RichTextSerializer
 
 /**
- * Room-ready structured note entity storing Title, Subtitle, serialized rich body spans,
- * and plain-text preview for fast search and notification rendering.
+ * Offline-first Room note entity storing structured Title, Subtitle, serialized rich body spans,
+ * plain-text search content, notification preview, category FK, and persisted caret cursor position.
  */
-@Entity(tableName = "notes")
+@Entity(
+    tableName = "notes",
+    foreignKeys = [
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
+        Index(value = ["categoryId"]),
+        Index(value = ["updatedAt"]),
+        Index(value = ["isTrashed"]),
+        Index(value = ["isArchived"])
+    ]
+)
 data class NoteEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
     val title: String = "",
     val subtitle: String = "",
-    val bodyPlainText: String = "",
-    val richBodyJson: String = "",
+    val contentRich: String = "",
+    val contentPlain: String = "",
     val notificationPreview: String = "",
-    val category: String = "General",
-    val labelsCsv: String = "",
-    val isPinnedToNotification: Boolean = false,
+    val categoryId: Long? = null,
+    val isPinnedInApp: Boolean = false,
+    val isNotificationPinned: Boolean = false,
+    val isFavourite: Boolean = false,
     val isArchived: Boolean = false,
-    val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val isTrashed: Boolean = false,
+    val trashedAt: Long? = null,
+    val cursorPosition: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 ) {
-    fun toRichDocument(): RichDocumentData = RichTextSerializer.deserialize(richBodyJson)
+    fun toRichDocument(): RichDocumentData = RichTextSerializer.deserialize(contentRich)
 
     companion object {
         fun fromRichContent(
@@ -33,25 +55,33 @@ data class NoteEntity(
             title: String,
             subtitle: String,
             body: RichDocumentData,
-            category: String = "General",
-            labelsCsv: String = "",
-            isPinnedToNotification: Boolean = false,
+            categoryId: Long? = null,
+            isPinnedInApp: Boolean = false,
+            isNotificationPinned: Boolean = false,
+            isFavourite: Boolean = false,
             isArchived: Boolean = false,
-            createdAtEpochMs: Long = System.currentTimeMillis(),
-            updatedAtEpochMs: Long = System.currentTimeMillis()
+            isTrashed: Boolean = false,
+            trashedAt: Long? = null,
+            cursorPosition: Int = body.text.length,
+            createdAt: Long = System.currentTimeMillis(),
+            updatedAt: Long = System.currentTimeMillis()
         ): NoteEntity = NoteEntity(
             id = id,
             title = title,
             subtitle = subtitle,
-            bodyPlainText = body.text,
-            richBodyJson = RichTextSerializer.serialize(body),
+            contentRich = RichTextSerializer.serialize(body),
+            contentPlain = body.text,
             notificationPreview = RichTextSerializer.toPlainTextPreview(subtitle, body),
-            category = category,
-            labelsCsv = labelsCsv,
-            isPinnedToNotification = isPinnedToNotification,
+            categoryId = categoryId,
+            isPinnedInApp = isPinnedInApp,
+            isNotificationPinned = isNotificationPinned,
+            isFavourite = isFavourite,
             isArchived = isArchived,
-            createdAtEpochMs = createdAtEpochMs,
-            updatedAtEpochMs = updatedAtEpochMs
+            isTrashed = isTrashed,
+            trashedAt = trashedAt,
+            cursorPosition = cursorPosition.coerceIn(0, body.text.length),
+            createdAt = createdAt,
+            updatedAt = updatedAt
         )
     }
 }
