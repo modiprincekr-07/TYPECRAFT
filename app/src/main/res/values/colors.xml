@@ -2,4 +2,5 @@
 <resources>
     <!-- Default theme (Cinematic Dark) launch window background to avoid white flash -->
     <color name="launch_background">#0A0A0C</color>
+    <color name="ic_launcher_background">#32353A</color>
 </resources>

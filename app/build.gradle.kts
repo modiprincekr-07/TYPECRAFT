@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "com.typecraft.app"
+    namespace = "com.typewriter.notes.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.typecraft.app"
+        applicationId = "com.typewriter.notes.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
