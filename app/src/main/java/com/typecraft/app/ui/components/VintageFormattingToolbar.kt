@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -95,8 +96,6 @@ fun VintageFormattingToolbar(
     var showLinkComposer by remember { mutableStateOf(false) }
     var linkUrlInput by remember { mutableStateOf("") }
     var linkLabelInput by remember { mutableStateOf("") }
-
-    onToolbarScrollActiveChange(false)
 
     AnimatedVisibility(
         visible = visible,
@@ -484,6 +483,7 @@ private fun QuietTextControl(
 
     Box(
         modifier = Modifier
+            .defaultMinSize(minWidth = 38.dp, minHeight = 36.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .clickable(
@@ -533,7 +533,7 @@ private fun QuietIconControl(
 
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(width = 38.dp, height = 36.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .clickable(

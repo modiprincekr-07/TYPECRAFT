@@ -100,7 +100,7 @@ fun VintagePageIndicatorBar(
                         .semantics {
                             contentDescription = "Navigate to ${page.indicatorLabel}"
                         }
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = 6.dp, vertical = 8.dp)
                 )
             }
         }
@@ -123,7 +123,7 @@ fun VintagePageIndicatorBar(
                     .semantics {
                         contentDescription = "Switch theme from ${themeMode.displayName}"
                     }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -143,7 +143,7 @@ fun VintagePageIndicatorBar(
             val settingsInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(
                         if (isSettingsActive) colors.controlSelectedSurface else colors.controlSurface

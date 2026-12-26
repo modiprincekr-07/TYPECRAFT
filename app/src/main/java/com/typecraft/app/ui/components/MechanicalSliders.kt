@@ -38,11 +38,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.typecraft.app.engine.haptics.TypewriterHapticEvent
+import com.typecraft.app.engine.haptics.rememberTypewriterHapticEngine
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.typecraft.app.data.local.EditorControlParam
@@ -69,7 +71,7 @@ fun MechanicalParameterSlider(
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
-    val haptic = LocalHapticFeedback.current
+    val hapticEngine = rememberTypewriterHapticEngine(enabled = hapticsEnabled)
     val effectiveDefault = defaultValueOverride ?: param.defaultValue
     val effectiveLabel = (labelOverride ?: param.label).uppercase(Locale.US)
     val isDefault = abs(value - effectiveDefault) < 0.005f
@@ -113,7 +115,7 @@ fun MechanicalParameterSlider(
                 val resetInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(24.dp)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = resetInteraction,
@@ -121,14 +123,12 @@ fun MechanicalParameterSlider(
                             enabled = !isDefault,
                             role = Role.Button,
                             onClick = {
-                                if (hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                hapticEngine.trigger(TypewriterHapticEvent.CONTROL_DETENT)
                                 onReset()
                             }
                         )
                         .semantics {
-                            contentDescription = "Reset ${param.label} to default"
+                            contentDescription = "Reset ${labelOverride ?: param.label} to default"
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -159,9 +159,7 @@ fun MechanicalParameterSlider(
                             val width = size.width.toFloat().coerceAtLeast(1f)
                             val tappedFraction = (down.position.x / width).coerceIn(0f, 1f)
                             val tappedValue = param.min + tappedFraction * (param.max - param.min)
-                            if (hapticsEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            hapticEngine.trigger(TypewriterHapticEvent.CONTROL_DETENT)
                             latestOnValueChange(param.clamp(tappedValue))
 
                             var activePointerId = down.id
@@ -285,7 +283,7 @@ fun MechanicalControlPanel(
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
-    val haptic = LocalHapticFeedback.current
+    val hapticEngine = rememberTypewriterHapticEngine(enabled = hapticsEnabled)
 
     Column(
         modifier = modifier
@@ -321,9 +319,7 @@ fun MechanicalControlPanel(
                         indication = null,
                         role = Role.Switch,
                         onClick = {
-                            if (hapticsEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            hapticEngine.trigger(TypewriterHapticEvent.CONTROL_DETENT)
                             onToggleExpanded()
                         }
                     )

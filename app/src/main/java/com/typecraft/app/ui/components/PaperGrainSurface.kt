@@ -89,6 +89,8 @@ fun PaperGrainOverlay(
                     } to fiber.alphaWeight
                 }
 
+                val fiberStroke = Stroke(width = 0.85f, cap = StrokeCap.Round)
+
                 onDrawBehind {
                     for (speck in specks) {
                         drawCircle(
@@ -97,12 +99,11 @@ fun PaperGrainOverlay(
                             center = Offset(speck.xFraction * width, speck.yFraction * height)
                         )
                     }
-                    val stroke = Stroke(width = 0.85f, cap = StrokeCap.Round)
                     for ((path, weight) in fiberPaths) {
                         drawPath(
                             path = path,
                             color = grainColor.copy(alpha = (grainAlpha * 0.72f * weight).coerceIn(0f, 1f)),
-                            style = stroke
+                            style = fiberStroke
                         )
                     }
                 }

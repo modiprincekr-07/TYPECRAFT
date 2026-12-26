@@ -148,7 +148,7 @@ fun TypecraftStudioPagerHost(
         state = pagerState,
         pagerSnapDistance = PagerSnapDistance.atMost(1),
         snapAnimationSpec = spring(
-            dampingRatio = 0.88f,
+            dampingRatio = 0.95f,
             stiffness = Spring.StiffnessMediumLow
         ),
         snapPositionalThreshold = 0.36f

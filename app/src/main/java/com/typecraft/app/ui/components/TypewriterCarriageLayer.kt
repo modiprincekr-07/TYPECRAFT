@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.typecraft.app.data.local.EditorControlSettings
 import com.typecraft.app.engine.physics.MechanicalPhysicsEngine
@@ -130,6 +132,7 @@ fun TypewriterMachineDeck(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
+            .semantics { contentDescription = "Mechanical typewriter carriage assembly" }
     ) {
         val controls = controlsProvider()
         val w = size.width
@@ -483,47 +486,16 @@ private fun DrawScope.drawMachineChassisAndPlaten(
     )
     val pinchLeftX = paperLeft + (paperRight - paperLeft) * 0.18f
     val pinchRightX = paperLeft + (paperRight - paperLeft) * 0.82f
-    listOf(pinchLeftX, pinchRightX).forEach { px ->
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(colors.carriageHousingTop, colors.carriageHousingBase, colors.carriageHousingShadow),
-                startY = bailY - 2.2.dp.toPx(),
-                endY = bailY + 2.2.dp.toPx()
-            ),
-            topLeft = Offset(px - 5.dp.toPx(), bailY - 2.2.dp.toPx()),
-            size = Size(10.dp.toPx(), 4.4.dp.toPx()),
-            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-        )
-    }
+    drawPinchRollerAt(pinchLeftX, bailY, colors)
+    drawPinchRollerAt(pinchRightX, bailY, colors)
 
     // Left & Right Knurled Cylindrical Platen Knobs
     val knobW = ((platenLeft - frameLeft) + 7.dp.toPx()).coerceIn(6.dp.toPx(), 11.dp.toPx())
     val knobH = platenH * 1.15f
     val knobTop = platenCenterY - knobH * 0.5f
-    listOf(frameLeft - 1.5.dp.toPx(), frameRight - knobW + 1.5.dp.toPx()).forEach { kx ->
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(colors.railMetalHighlight, colors.railMetalBase, colors.railMetalShadow),
-                startY = knobTop,
-                endY = knobTop + knobH
-            ),
-            topLeft = Offset(kx, knobTop),
-            size = Size(knobW, knobH),
-            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-        )
-        // Animated horizontal knurl flutes rotating forward when platen feeds paper upward
-        val phaseShift = ((platenRollerAngleRad * 3.2f) % 3.2f + 3.2f) % 3.2f
-        var ky = knobTop + 1.5.dp.toPx() + phaseShift
-        while (ky < knobTop + knobH - 1.dp.toPx()) {
-            drawLine(
-                color = colors.carriageHousingShadow.copy(alpha = 0.65f),
-                start = Offset(kx + 1.dp.toPx(), ky),
-                end = Offset(kx + knobW - 1.dp.toPx(), ky),
-                strokeWidth = 0.8.dp.toPx()
-            )
-            ky += 3.2.dp.toPx()
-        }
-    }
+    val phaseShift = ((platenRollerAngleRad * 3.2f) % 3.2f + 3.2f) % 3.2f
+    drawPlatenKnobAt(frameLeft - 1.5.dp.toPx(), knobTop, knobW, knobH, phaseShift, colors)
+    drawPlatenKnobAt(frameRight - knobW + 1.5.dp.toPx(), knobTop, knobW, knobH, phaseShift, colors)
 
     // Stationary Metallic Horizontal Carriage Rail (stays rock-steady while carriage glides)
     val railWidth = (railRightX - railLeftX).coerceAtLeast(24f)
@@ -580,29 +552,89 @@ private fun DrawScope.drawMachineChassisAndPlaten(
     val bracketW = 8.5.dp.toPx()
     val bracketH = 14.dp.toPx()
     val bracketTop = railY - bracketH * 0.5f
-    listOf(railLeftX - 2.dp.toPx(), railRightX - bracketW + 2.dp.toPx()).forEach { bx ->
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(colors.railMetalHighlight, colors.railMetalBase, colors.railMetalShadow),
-                startY = bracketTop,
-                endY = bracketTop + bracketH
-            ),
-            topLeft = Offset(bx, bracketTop),
-            size = Size(bracketW, bracketH),
-            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+    drawStanchionBracketAt(railLeftX - 2.dp.toPx(), bracketTop, bracketW, bracketH, colors)
+    drawStanchionBracketAt(railRightX - bracketW + 2.dp.toPx(), bracketTop, bracketW, bracketH, colors)
+}
+
+private fun DrawScope.drawPinchRollerAt(px: Float, bailY: Float, colors: TypecraftColorPalette) {
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(colors.carriageHousingTop, colors.carriageHousingBase, colors.carriageHousingShadow),
+            startY = bailY - 2.2.dp.toPx(),
+            endY = bailY + 2.2.dp.toPx()
+        ),
+        topLeft = Offset(px - 5.dp.toPx(), bailY - 2.2.dp.toPx()),
+        size = Size(10.dp.toPx(), 4.4.dp.toPx()),
+        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+    )
+}
+
+private fun DrawScope.drawPlatenKnobAt(
+    kx: Float,
+    knobTop: Float,
+    knobW: Float,
+    knobH: Float,
+    phaseShift: Float,
+    colors: TypecraftColorPalette
+) {
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(colors.railMetalHighlight, colors.railMetalBase, colors.railMetalShadow),
+            startY = knobTop,
+            endY = knobTop + knobH
+        ),
+        topLeft = Offset(kx, knobTop),
+        size = Size(knobW, knobH),
+        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+    )
+    var ky = knobTop + 1.5.dp.toPx() + phaseShift
+    while (ky < knobTop + knobH - 1.dp.toPx()) {
+        drawLine(
+            color = colors.carriageHousingShadow.copy(alpha = 0.65f),
+            start = Offset(kx + 1.dp.toPx(), ky),
+            end = Offset(kx + knobW - 1.dp.toPx(), ky),
+            strokeWidth = 0.8.dp.toPx()
         )
-        // Top & bottom slotted hex screws
-        listOf(bracketTop + 2.8.dp.toPx(), bracketTop + bracketH - 2.8.dp.toPx()).forEach { sy ->
-            val sc = Offset(bx + bracketW * 0.5f, sy)
-            drawCircle(color = colors.carriageHousingTop, radius = 1.4.dp.toPx(), center = sc)
-            drawLine(
-                color = colors.carriageHousingShadow,
-                start = Offset(sc.x - 0.9.dp.toPx(), sc.y),
-                end = Offset(sc.x + 0.9.dp.toPx(), sc.y),
-                strokeWidth = 0.7.dp.toPx()
-            )
-        }
+        ky += 3.2.dp.toPx()
     }
+}
+
+private fun DrawScope.drawStanchionBracketAt(
+    bx: Float,
+    bracketTop: Float,
+    bracketW: Float,
+    bracketH: Float,
+    colors: TypecraftColorPalette
+) {
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(colors.railMetalHighlight, colors.railMetalBase, colors.railMetalShadow),
+            startY = bracketTop,
+            endY = bracketTop + bracketH
+        ),
+        topLeft = Offset(bx, bracketTop),
+        size = Size(bracketW, bracketH),
+        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+    )
+    val sx = bx + bracketW * 0.5f
+    drawSlottedScrewAt(sx, bracketTop + 2.8.dp.toPx(), 1.4.dp.toPx(), colors.carriageHousingTop, colors.carriageHousingShadow)
+    drawSlottedScrewAt(sx, bracketTop + bracketH - 2.8.dp.toPx(), 1.4.dp.toPx(), colors.carriageHousingTop, colors.carriageHousingShadow)
+}
+
+private fun DrawScope.drawSlottedScrewAt(
+    cx: Float,
+    cy: Float,
+    radius: Float,
+    headColor: Color,
+    slotColor: Color
+) {
+    drawCircle(color = headColor, radius = radius, center = Offset(cx, cy))
+    drawLine(
+        color = slotColor,
+        start = Offset(cx - radius * 0.65f, cy - radius * 0.25f),
+        end = Offset(cx + radius * 0.65f, cy + radius * 0.25f),
+        strokeWidth = 0.6.dp.toPx()
+    )
 }
 
 private fun DrawScope.drawIntegratedElectricalWiring(
@@ -700,22 +732,15 @@ private fun DrawScope.drawIntegratedElectricalWiring(
     )
     drawPath(path = fulcrumLead, color = copperWire, style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round))
 
-    // Illuminated brass terminal posts & underside junction solder bead
-    val nodeGlow = (0.35f + 0.55f * lightIntensity).coerceIn(0.25f, 0.95f)
-    listOf(
-        Offset(lStartX, terminalY - 1.5.dp.toPx()),
-        Offset(rStartX, terminalY - 1.5.dp.toPx()),
-        Offset(lEndX, carriageJunctionY),
-        Offset(rEndX, carriageJunctionY)
-    ).forEachIndexed { idx, lug ->
-        drawCircle(color = colors.railMetalHighlight, radius = 1.9.dp.toPx(), center = lug)
-        val dotColor = if (idx % 2 == 0) colors.capsuleAccent else cyanSpark
-        drawCircle(
-            color = dotColor.copy(alpha = (nodeGlow * 0.75f).coerceIn(0.2f, 0.85f)),
-            radius = 0.95.dp.toPx(),
-            center = lug
-        )
-    }
+    // Illuminated brass terminal posts & underside junction solder beads (zero heap allocation)
+    val nodeAlpha = (0.35f + 0.55f * lightIntensity).coerceIn(0.25f, 0.95f) * 0.75f
+    val clampedNodeAlpha = nodeAlpha.coerceIn(0.2f, 0.85f)
+    val lugRadius = 1.9.dp.toPx()
+    val beadRadius = 0.95.dp.toPx()
+    drawTerminalLugAt(lStartX, terminalY - 1.5.dp.toPx(), lugRadius, beadRadius, colors.railMetalHighlight, colors.capsuleAccent.copy(alpha = clampedNodeAlpha))
+    drawTerminalLugAt(rStartX, terminalY - 1.5.dp.toPx(), lugRadius, beadRadius, colors.railMetalHighlight, cyanSpark.copy(alpha = clampedNodeAlpha))
+    drawTerminalLugAt(lEndX, carriageJunctionY, lugRadius, beadRadius, colors.railMetalHighlight, colors.capsuleAccent.copy(alpha = clampedNodeAlpha))
+    drawTerminalLugAt(rEndX, carriageJunctionY, lugRadius, beadRadius, colors.railMetalHighlight, cyanSpark.copy(alpha = clampedNodeAlpha))
 
     // Travelling tiny electrical pulses along left & right wires + localized mechanical-joint micro-arcs
     if (!reducedMotion && lightIntensity > 0.04f) {
@@ -920,38 +945,17 @@ private fun DrawScope.drawDetailedMechanicalCarriage(
             cornerRadius = CornerRadius(2.4.dp.toPx(), 2.4.dp.toPx())
         )
 
-        // 4 Machined Brass Rail Bearing Rollers hugging top & bottom of stationary rail
+        // 4 Machined Brass Rail Bearing Rollers hugging top & bottom of stationary rail (zero allocation)
         val rollerRadius = 3.0.dp.toPx()
         val rollerDx = 19.dp.toPx()
         val rollerDy = 5.6.dp.toPx()
-        listOf(
-            Offset(carriageX - rollerDx, cy - rollerDy),
-            Offset(carriageX + rollerDx, cy - rollerDy),
-            Offset(carriageX - rollerDx, cy + rollerDy),
-            Offset(carriageX + rollerDx, cy + rollerDy)
-        ).forEach { rc ->
-            drawCircle(color = colors.carriageHousingShadow, radius = rollerRadius + 0.5.dp.toPx(), center = rc)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(colors.railMetalHighlight, colors.carriageHousingTop, colors.carriageHousingBase),
-                    center = Offset(rc.x - 0.6.dp.toPx(), rc.y - 0.6.dp.toPx()),
-                    radius = rollerRadius
-                ),
-                radius = rollerRadius,
-                center = rc
-            )
-            // Rotating spoke crosshair visualizing rolling friction as carriage glides LEFT <-> RIGHT
-            val spokeLen = rollerRadius * 0.65f
-            val sx = cos(rollerAngleRad) * spokeLen
-            val sy = sin(rollerAngleRad) * spokeLen
-            drawLine(
-                color = colors.carriageHousingShadow.copy(alpha = 0.85f),
-                start = Offset(rc.x - sx, rc.y - sy),
-                end = Offset(rc.x + sx, rc.y + sy),
-                strokeWidth = 0.7.dp.toPx()
-            )
-            drawCircle(color = colors.railMetalHighlight, radius = 0.8.dp.toPx(), center = rc)
-        }
+        val spokeLen = rollerRadius * 0.65f
+        val spokeX = cos(rollerAngleRad) * spokeLen
+        val spokeY = sin(rollerAngleRad) * spokeLen
+        drawBearingRollerAt(carriageX - rollerDx, cy - rollerDy, rollerRadius, spokeX, spokeY, colors)
+        drawBearingRollerAt(carriageX + rollerDx, cy - rollerDy, rollerRadius, spokeX, spokeY, colors)
+        drawBearingRollerAt(carriageX - rollerDx, cy + rollerDy, rollerRadius, spokeX, spokeY, colors)
+        drawBearingRollerAt(carriageX + rollerDx, cy + rollerDy, rollerRadius, spokeX, spokeY, colors)
 
         // Main low-profile stepped olive-brass / gunmetal carriage body
         val bodyCorner = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx())
@@ -977,40 +981,21 @@ private fun DrawScope.drawDetailedMechanicalCarriage(
             cap = StrokeCap.Round
         )
 
-        // Vertical mechanical joint seams
+        // Vertical mechanical joint seams (zero allocation)
         val seamOffset = 12.5.dp.toPx()
-        listOf(carriageX - seamOffset, carriageX + seamOffset).forEach { sx ->
-            drawLine(
-                color = colors.carriageHousingShadow.copy(alpha = 0.75f),
-                start = Offset(sx, bodyTop + 1.8.dp.toPx()),
-                end = Offset(sx, bodyTop + bodyH - 1.8.dp.toPx()),
-                strokeWidth = 0.9.dp.toPx()
-            )
-            drawLine(
-                color = Color.White.copy(alpha = 0.12f),
-                start = Offset(sx + 0.9.dp.toPx(), bodyTop + 1.8.dp.toPx()),
-                end = Offset(sx + 0.9.dp.toPx(), bodyTop + bodyH - 1.8.dp.toPx()),
-                strokeWidth = 0.6.dp.toPx()
-            )
-        }
+        drawCarriageSeamAt(carriageX - seamOffset, bodyTop, bodyH, colors)
+        drawCarriageSeamAt(carriageX + seamOffset, bodyTop, bodyH, colors)
 
         // Slotted brass housing screws at carriage plate corners
         val screwX = bodyW * 0.5f - 4.0.dp.toPx()
         val screwY = bodyH * 0.5f - 3.2.dp.toPx()
-        listOf(
-            Offset(carriageX - screwX, cy - screwY),
-            Offset(carriageX + screwX, cy - screwY),
-            Offset(carriageX - screwX, cy + screwY),
-            Offset(carriageX + screwX, cy + screwY)
-        ).forEach { sc ->
-            drawCircle(color = colors.railMetalHighlight.copy(alpha = 0.85f), radius = 1.05.dp.toPx(), center = sc)
-            drawLine(
-                color = colors.carriageHousingShadow.copy(alpha = 0.85f),
-                start = Offset(sc.x - 0.65.dp.toPx(), sc.y - 0.35.dp.toPx()),
-                end = Offset(sc.x + 0.65.dp.toPx(), sc.y + 0.35.dp.toPx()),
-                strokeWidth = 0.55.dp.toPx()
-            )
-        }
+        val screwHeadColor = colors.railMetalHighlight.copy(alpha = 0.85f)
+        val screwSlotColor = colors.carriageHousingShadow.copy(alpha = 0.85f)
+        val screwRadius = 1.05.dp.toPx()
+        drawSlottedScrewAt(carriageX - screwX, cy - screwY, screwRadius, screwHeadColor, screwSlotColor)
+        drawSlottedScrewAt(carriageX + screwX, cy - screwY, screwRadius, screwHeadColor, screwSlotColor)
+        drawSlottedScrewAt(carriageX - screwX, cy + screwY, screwRadius, screwHeadColor, screwSlotColor)
+        drawSlottedScrewAt(carriageX + screwX, cy + screwY, screwRadius, screwHeadColor, screwSlotColor)
 
         // Center recessed bezel & 3 tiny warm tungsten indicator micro-lamps
         val bezelW = 19.dp.toPx()
@@ -1130,4 +1115,65 @@ fun CustomPaperCaretOverlay(
             cap = StrokeCap.Round
         )
     }
+}
+
+private fun DrawScope.drawTerminalLugAt(
+    cx: Float,
+    cy: Float,
+    lugRadius: Float,
+    beadRadius: Float,
+    metalColor: Color,
+    glowColor: Color
+) {
+    val center = Offset(cx, cy)
+    drawCircle(color = metalColor, radius = lugRadius, center = center)
+    drawCircle(color = glowColor, radius = beadRadius, center = center)
+}
+
+private fun DrawScope.drawBearingRollerAt(
+    cx: Float,
+    cy: Float,
+    rollerRadius: Float,
+    spokeX: Float,
+    spokeY: Float,
+    colors: TypecraftColorPalette
+) {
+    val rc = Offset(cx, cy)
+    drawCircle(color = colors.carriageHousingShadow, radius = rollerRadius + 0.5.dp.toPx(), center = rc)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(colors.railMetalHighlight, colors.carriageHousingTop, colors.carriageHousingBase),
+            center = Offset(cx - 0.6.dp.toPx(), cy - 0.6.dp.toPx()),
+            radius = rollerRadius
+        ),
+        radius = rollerRadius,
+        center = rc
+    )
+    drawLine(
+        color = colors.carriageHousingShadow.copy(alpha = 0.85f),
+        start = Offset(cx - spokeX, cy - spokeY),
+        end = Offset(cx + spokeX, cy + spokeY),
+        strokeWidth = 0.7.dp.toPx()
+    )
+    drawCircle(color = colors.railMetalHighlight, radius = 0.8.dp.toPx(), center = rc)
+}
+
+private fun DrawScope.drawCarriageSeamAt(
+    sx: Float,
+    bodyTop: Float,
+    bodyH: Float,
+    colors: TypecraftColorPalette
+) {
+    drawLine(
+        color = colors.carriageHousingShadow.copy(alpha = 0.75f),
+        start = Offset(sx, bodyTop + 1.8.dp.toPx()),
+        end = Offset(sx, bodyTop + bodyH - 1.8.dp.toPx()),
+        strokeWidth = 0.9.dp.toPx()
+    )
+    drawLine(
+        color = Color.White.copy(alpha = 0.12f),
+        start = Offset(sx + 0.9.dp.toPx(), bodyTop + 1.8.dp.toPx()),
+        end = Offset(sx + 0.9.dp.toPx(), bodyTop + bodyH - 1.8.dp.toPx()),
+        strokeWidth = 0.6.dp.toPx()
+    )
 }

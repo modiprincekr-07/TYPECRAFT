@@ -1,10 +1,15 @@
 package com.typecraft.app.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +138,14 @@ fun PhysicalPaperSheet(
 
     val foldShadowPath = remember { Path() }
     val foldFlapPath = remember { Path() }
+    val hasTopFoldSegment by remember(hasTopScrollSegmentProvider) {
+        derivedStateOf { hasTopScrollSegmentProvider() }
+    }
+    val curlProgress by animateFloatAsState(
+        targetValue = if (hasTopFoldSegment) 1f else 0f,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "paperCurlDepth"
+    )
 
     Box(
         modifier = modifier
@@ -219,8 +232,8 @@ fun PhysicalPaperSheet(
                 drawContent()
 
                 val w = size.width
-                val curlHeight = if (hasTopScrollSegmentProvider()) 34.dp.toPx() else 20.dp.toPx()
-                val curlAlpha = if (hasTopScrollSegmentProvider()) 0.22f else 0.09f
+                val curlHeight = (20.dp.toPx() + 14.dp.toPx() * curlProgress)
+                val curlAlpha = (0.09f + 0.13f * curlProgress)
 
                 // Gentle exiting segment roll/curl shadow strictly along upper paper strip edge
                 drawRect(

@@ -39,46 +39,53 @@ data class MechanicalTuningParams(
  */
 object SpringProfiles {
 
-    // Normal typing step: crisp, slightly under-damped mechanical escapement settle
-    const val ESCAPEMENT_STIFFNESS = 1400f
-    const val ESCAPEMENT_DAMPING = 0.72f
+    // Normal typing step: crisp mechanical escapement with near-critical settle (no toy bounce)
+    const val ESCAPEMENT_STIFFNESS = 1450f
+    const val ESCAPEMENT_DAMPING = 0.82f
 
-    const val ESCAPEMENT_Y_STIFFNESS = 1100f
-    const val ESCAPEMENT_Y_DAMPING = 0.78f
+    const val ESCAPEMENT_Y_STIFFNESS = 1150f
+    const val ESCAPEMENT_Y_DAMPING = 0.86f
 
-    // Rapid horizontal jump / manual cursor move: controlled bounce
-    const val CURSOR_JUMP_STIFFNESS = 700f
-    const val CURSOR_JUMP_DAMPING = 0.85f
+    // Rapid horizontal jump / manual cursor move: smooth controlled deceleration
+    const val CURSOR_JUMP_STIFFNESS = 720f
+    const val CURSOR_JUMP_DAMPING = 0.90f
 
-    const val CURSOR_JUMP_Y_STIFFNESS = 720f
-    const val CURSOR_JUMP_Y_DAMPING = 0.86f
+    const val CURSOR_JUMP_Y_STIFFNESS = 740f
+    const val CURSOR_JUMP_Y_DAMPING = 0.90f
 
-    // Carriage return impulse (new line / return to left margin): heavier slide + end-stop settle
-    const val CARRIAGE_RETURN_STIFFNESS = 520f
-    const val CARRIAGE_RETURN_DAMPING = 0.68f
+    // Carriage return impulse: authoritative return inertia settling cleanly at left margin stop
+    const val CARRIAGE_RETURN_STIFFNESS = 560f
+    const val CARRIAGE_RETURN_DAMPING = 0.86f
 
-    const val CARRIAGE_RETURN_Y_STIFFNESS = 620f
-    const val CARRIAGE_RETURN_Y_DAMPING = 0.76f
+    const val CARRIAGE_RETURN_Y_STIFFNESS = 640f
+    const val CARRIAGE_RETURN_Y_DAMPING = 0.88f
+
+    // Slow roller-controlled progressive paper feed glide (zero overshoot)
+    const val PAPER_FEED_STIFFNESS = 290f
+    const val PAPER_FEED_DAMPING = 0.96f
 
     // Velocity-coupled spotlight physics (secondary lag)
     const val SPOTLIGHT_LAG_X_STIFFNESS = 260f
-    const val SPOTLIGHT_LAG_X_DAMPING = 0.82f
+    const val SPOTLIGHT_LAG_X_DAMPING = 0.88f
 
     const val SPOTLIGHT_LAG_Y_STIFFNESS = 280f
-    const val SPOTLIGHT_LAG_Y_DAMPING = 0.84f
+    const val SPOTLIGHT_LAG_Y_DAMPING = 0.88f
 
     const val SPOTLIGHT_BLOOM_STIFFNESS = 190f
-    const val SPOTLIGHT_BLOOM_DAMPING = 0.80f
+    const val SPOTLIGHT_BLOOM_DAMPING = 0.88f
 
-    // Striker keystroke recoil & backspace detent
-    const val RECOIL_OFFSET_Y_STIFFNESS = 2200f
-    const val RECOIL_OFFSET_Y_DAMPING = 0.56f
+    // Fast mechanical striker swing + tiny damped housing recoil
+    const val STRIKER_THROW_STIFFNESS = 3400f
+    const val STRIKER_THROW_DAMPING = 0.84f
 
-    const val RECOIL_TILT_STIFFNESS = 1850f
-    const val RECOIL_TILT_DAMPING = 0.62f
+    const val RECOIL_OFFSET_Y_STIFFNESS = 2250f
+    const val RECOIL_OFFSET_Y_DAMPING = 0.78f
 
-    const val RECOIL_SCALE_STIFFNESS = 2100f
-    const val RECOIL_SCALE_DAMPING = 0.64f
+    const val RECOIL_TILT_STIFFNESS = 1950f
+    const val RECOIL_TILT_DAMPING = 0.80f
+
+    const val RECOIL_SCALE_STIFFNESS = 2200f
+    const val RECOIL_SCALE_DAMPING = 0.84f
 
     // Reduced motion: critically damped exact caret tracking
     const val REDUCED_MOTION_TRACK_STIFFNESS = 1800f
@@ -122,6 +129,18 @@ object SpringProfiles {
         dampingRatio = CARRIAGE_RETURN_Y_DAMPING,
         stiffness = CARRIAGE_RETURN_Y_STIFFNESS,
         visibilityThreshold = PIXEL_VISIBILITY_THRESHOLD
+    )
+
+    val PaperFeedGlide = SpringSpec(
+        dampingRatio = PAPER_FEED_DAMPING,
+        stiffness = PAPER_FEED_STIFFNESS,
+        visibilityThreshold = 0.1f
+    )
+
+    val StrikerThrow = SpringSpec(
+        dampingRatio = STRIKER_THROW_DAMPING,
+        stiffness = STRIKER_THROW_STIFFNESS,
+        visibilityThreshold = 0.005f
     )
 
     val SpotlightLagX = SpringSpec(

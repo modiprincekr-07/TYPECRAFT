@@ -26,12 +26,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.typecraft.app.data.local.EditorControlParam
 import com.typecraft.app.data.local.EditorControlSettings
+import com.typecraft.app.engine.haptics.TypewriterHapticEvent
+import com.typecraft.app.engine.haptics.rememberTypewriterHapticEngine
 import com.typecraft.app.ui.theme.TypecraftTheme
 
 /**
@@ -54,7 +56,7 @@ fun StudioControlsBottomSheet(
 
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
-    val haptic = LocalHapticFeedback.current
+    val hapticEngine = rememberTypewriterHapticEngine(enabled = hapticsEnabled)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val allDefault = EditorControlParam.entries.all { settings.isDefault(it) }
 
@@ -103,13 +105,12 @@ fun StudioControlsBottomSheet(
                                 enabled = !allDefault,
                                 role = Role.Button,
                                 onClick = {
-                                    if (hapticsEnabled) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
+                                    hapticEngine.trigger(TypewriterHapticEvent.CONTROL_DETENT)
                                     onResetAll()
                                 }
                             )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .semantics { contentDescription = "Reset all lighting and carriage controls" }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -130,7 +131,7 @@ fun StudioControlsBottomSheet(
                     val closeInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(colors.controlSurface)
                             .clickable(

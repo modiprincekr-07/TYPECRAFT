@@ -11,11 +11,18 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.typecraft.app.engine.editor.TypewriterInputEvent
+import com.typecraft.app.engine.haptics.TypewriterHapticEngine
+import com.typecraft.app.engine.haptics.TypewriterHapticEvent
+import com.typecraft.app.engine.haptics.rememberTypewriterHapticEngine
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -28,6 +35,7 @@ import kotlinx.coroutines.launch
 class MechanicalPhysicsEngine(
     private val scope: CoroutineScope,
     private val hapticFeedback: HapticFeedback? = null,
+    private val hapticEngine: TypewriterHapticEngine? = null,
     private val onHapticTrigger: ((isDelete: Boolean) -> Unit)? = null,
     val particleSystem: ParticleSystem = ParticleSystem(),
     initialTuning: MechanicalTuningParams = MechanicalTuningParams(),
@@ -83,6 +91,23 @@ class MechanicalPhysicsEngine(
     @Volatile
     private var caretBlinkAlpha = 1f
 
+    // Single active Job per animated channel so rapid typing bursts coalesce seamlessly with O(1) backlog
+    private var caretXJob: Job? = null
+    private var caretYJob: Job? = null
+    private var spotXJob: Job? = null
+    private var spotYJob: Job? = null
+    private var bloomJob: Job? = null
+    private var recoilYJob: Job? = null
+    private var recoilTiltJob: Job? = null
+    private var recoilScaleJob: Job? = null
+    private var strikerJob: Job? = null
+    private var paperFeedJob: Job? = null
+    private var platenAngleJob: Job? = null
+    private var visualCaretXJob: Job? = null
+    private var visualCaretYJob: Job? = null
+    private var visualCaretHJob: Job? = null
+    private var lastRecoilTriggerNanos: Long = 0L
+
     @Volatile
     private var liveVelocityX = 0f
 
@@ -129,6 +154,17 @@ class MechanicalPhysicsEngine(
 
     fun setHapticsEnabled(enabled: Boolean) {
         hapticsEnabled = enabled
+        hapticEngine?.isEnabled = enabled
+    }
+
+    /**
+     * Stops velocity momentum & resets frame clock when lifecycle leaves foreground (`ON_PAUSE`).
+     */
+    fun pauseFrameTicker() {
+        lastFrameNanos = 0L
+        liveVelocityX = 0f
+        liveAccelerationX = 0f
+        prevVelocityX = 0f
     }
 
     /**
@@ -146,12 +182,14 @@ class MechanicalPhysicsEngine(
             lastTargetX = targetX
             lastTargetY = targetY
             prevCapsuleX = targetX
-            scope.launch {
-                capsuleXAnim.snapTo(targetX)
-                capsuleYAnim.snapTo(targetY)
-                spotlightXAnim.snapTo(targetX)
-                spotlightYAnim.snapTo(targetY)
-            }
+            caretXJob?.cancel()
+            caretYJob?.cancel()
+            spotXJob?.cancel()
+            spotYJob?.cancel()
+            caretXJob = scope.launch { capsuleXAnim.snapTo(targetX) }
+            caretYJob = scope.launch { capsuleYAnim.snapTo(targetY) }
+            spotXJob = scope.launch { spotlightXAnim.snapTo(targetX) }
+            spotYJob = scope.launch { spotlightYAnim.snapTo(targetY) }
             return
         }
 
@@ -213,14 +251,16 @@ class MechanicalPhysicsEngine(
             else -> capsuleXAnim.velocity
         }
 
-        scope.launch {
+        caretXJob?.cancel()
+        caretXJob = scope.launch {
             capsuleXAnim.animateTo(
                 targetValue = targetX,
                 animationSpec = springX,
                 initialVelocity = kickVelocityX
             )
         }
-        scope.launch {
+        caretYJob?.cancel()
+        caretYJob = scope.launch {
             capsuleYAnim.animateTo(
                 targetValue = targetY,
                 animationSpec = springY
@@ -231,27 +271,31 @@ class MechanicalPhysicsEngine(
         val spotSpringX = if (isReduced) SpringProfiles.ReducedMotionSpotlight else SpringProfiles.SpotlightLagX
         val spotSpringY = if (isReduced) SpringProfiles.ReducedMotionSpotlight else SpringProfiles.SpotlightLagY
 
-        scope.launch {
+        spotXJob?.cancel()
+        spotXJob = scope.launch {
             spotlightXAnim.animateTo(targetValue = targetX, animationSpec = spotSpringX)
         }
-        scope.launch {
+        spotYJob?.cancel()
+        spotYJob = scope.launch {
             spotlightYAnim.animateTo(targetValue = targetY, animationSpec = spotSpringY)
         }
 
         if (!isReduced && regime == CarriageMotionRegime.CARRIAGE_RETURN) {
-            scope.launch {
+            recoilTiltJob?.cancel()
+            recoilTiltJob = scope.launch {
                 recoilTiltDegAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = SpringProfiles.RecoilTiltDeg,
-                    initialVelocity = -38f * currentTuning.bounce.coerceIn(0.4f, 1.4f)
+                    initialVelocity = -28f * currentTuning.bounce.coerceIn(0.4f, 1.3f)
                 )
             }
-            scope.launch {
-                // End-stop mechanical frame bump on carriage return
+            recoilYJob?.cancel()
+            recoilYJob = scope.launch {
+                // Controlled mechanical stop bump at left return margin
                 recoilOffsetYAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = SpringProfiles.RecoilOffsetY,
-                    initialVelocity = 190f * currentTuning.bounce.coerceIn(0.4f, 1.4f)
+                    initialVelocity = 150f * currentTuning.bounce.coerceIn(0.4f, 1.3f)
                 )
             }
             particleSystem.emitSparks(
@@ -276,45 +320,55 @@ class MechanicalPhysicsEngine(
     ) {
         when (event) {
             TypewriterInputEvent.NONE -> return
-            TypewriterInputEvent.CHAR_INSERT -> triggerKeystrokeRecoil(
+            TypewriterInputEvent.CHAR_INSERT -> triggerKeystrokeRecoilInternal(
                 isDelete = false,
-                triggerHaptic = triggerHaptic
+                impulseScale = 1.0f,
+                emitSparks = true,
+                triggerHaptic = triggerHaptic,
+                hapticEvent = TypewriterHapticEvent.KEY_CLICK
             )
-            TypewriterInputEvent.SELECTION_REPLACEMENT -> triggerKeystrokeRecoilWithScale(
+            TypewriterInputEvent.SELECTION_REPLACEMENT -> triggerKeystrokeRecoilInternal(
                 isDelete = false,
                 impulseScale = 0.72f,
                 emitSparks = true,
-                triggerHaptic = triggerHaptic
+                triggerHaptic = triggerHaptic,
+                hapticEvent = TypewriterHapticEvent.KEY_CLICK
             )
-            TypewriterInputEvent.SPACE -> triggerKeystrokeRecoilWithScale(
+            TypewriterInputEvent.SPACE -> triggerKeystrokeRecoilInternal(
                 isDelete = false,
                 impulseScale = 0.58f,
                 emitSparks = false,
-                triggerHaptic = triggerHaptic
+                triggerHaptic = triggerHaptic,
+                hapticEvent = TypewriterHapticEvent.SPACE_THUMP
             )
-            TypewriterInputEvent.BACKSPACE -> triggerKeystrokeRecoil(
+            TypewriterInputEvent.BACKSPACE -> triggerKeystrokeRecoilInternal(
                 isDelete = true,
-                triggerHaptic = triggerHaptic
+                impulseScale = 0.85f,
+                emitSparks = true,
+                triggerHaptic = triggerHaptic,
+                hapticEvent = TypewriterHapticEvent.BACKSPACE_DETENT
             )
             TypewriterInputEvent.ENTER -> {
-                triggerKeystrokeRecoilWithScale(
+                triggerKeystrokeRecoilInternal(
                     isDelete = false,
-                    impulseScale = 0.90f,
+                    impulseScale = 0.92f,
                     emitSparks = true,
-                    triggerHaptic = triggerHaptic
+                    triggerHaptic = triggerHaptic,
+                    hapticEvent = TypewriterHapticEvent.CARRIAGE_RETURN_BELL
                 )
                 triggerPaperFeedPulse(lineStepFraction = 1.0f)
             }
             TypewriterInputEvent.BULK_PASTE -> {
-                // Bulk insert: gentle platen weight settle, zero per-character striker/spark spam
+                // Bulk insert: gentle platen weight settle, zero per-character striker/haptic/spark spam
                 caretIdleSeconds = 0f
                 caretBlinkAlpha = 1f
                 if (!reducedMotion) {
-                    scope.launch {
+                    recoilYJob?.cancel()
+                    recoilYJob = scope.launch {
                         recoilOffsetYAnim.animateTo(
                             targetValue = 0f,
                             animationSpec = SpringProfiles.RecoilOffsetY,
-                            initialVelocity = 95f
+                            initialVelocity = 85f
                         )
                     }
                 }
@@ -323,24 +377,26 @@ class MechanicalPhysicsEngine(
     }
 
     /**
-     * Drives smooth progressive upward platen paper-feed motion and roller rotation on Enter/line wrap.
+     * Drives slow, roller-controlled progressive upward paper-feed motion and cylinder rotation.
      */
     fun triggerPaperFeedPulse(lineStepFraction: Float = 1.0f) {
         val safeLines = lineStepFraction.coerceIn(0.25f, 2.0f)
         val isReduced = reducedMotion
         platenTargetAngleRad += (0.55f * safeLines)
-        scope.launch {
+        platenAngleJob?.cancel()
+        platenAngleJob = scope.launch {
             platenFeedAngleRadAnim.animateTo(
                 targetValue = platenTargetAngleRad,
-                animationSpec = if (isReduced) SpringProfiles.ReducedMotionTrack else SpringProfiles.CarriageReturnY
+                animationSpec = if (isReduced) SpringProfiles.ReducedMotionTrack else SpringProfiles.PaperFeedGlide
             )
         }
         if (!isReduced) {
-            scope.launch {
-                paperFeedOffsetYAnim.snapTo(14f * safeLines)
+            paperFeedJob?.cancel()
+            paperFeedJob = scope.launch {
+                paperFeedOffsetYAnim.snapTo(12f * safeLines)
                 paperFeedOffsetYAnim.animateTo(
                     targetValue = 0f,
-                    animationSpec = SpringProfiles.CarriageReturnY
+                    animationSpec = SpringProfiles.PaperFeedGlide
                 )
             }
         }
@@ -361,11 +417,12 @@ class MechanicalPhysicsEngine(
         val safeH = lineHeightPx.coerceAtLeast(12f)
         if (!hasInitialCaretAnchor || instant) {
             hasInitialCaretAnchor = true
-            scope.launch {
-                caretVisualXAnim.snapTo(targetX)
-                caretVisualYAnim.snapTo(targetY)
-                caretVisualHeightAnim.snapTo(safeH)
-            }
+            visualCaretXJob?.cancel()
+            visualCaretYJob?.cancel()
+            visualCaretHJob?.cancel()
+            visualCaretXJob = scope.launch { caretVisualXAnim.snapTo(targetX) }
+            visualCaretYJob = scope.launch { caretVisualYAnim.snapTo(targetY) }
+            visualCaretHJob = scope.launch { caretVisualHeightAnim.snapTo(safeH) }
             return
         }
         val moveSpec = if (reducedMotion) {
@@ -373,14 +430,17 @@ class MechanicalPhysicsEngine(
         } else {
             SpringProfiles.tunedSpring(
                 baseStiffness = 2200f,
-                baseDamping = 0.88f,
+                baseDamping = 0.90f,
                 bounceMultiplier = tuning.bounce,
                 stiffnessMultiplier = tuning.stiffnessMultiplier
             )
         }
-        scope.launch { caretVisualXAnim.animateTo(targetX, animationSpec = moveSpec) }
-        scope.launch { caretVisualYAnim.animateTo(targetY, animationSpec = moveSpec) }
-        scope.launch { caretVisualHeightAnim.animateTo(safeH, animationSpec = moveSpec) }
+        visualCaretXJob?.cancel()
+        visualCaretYJob?.cancel()
+        visualCaretHJob?.cancel()
+        visualCaretXJob = scope.launch { caretVisualXAnim.animateTo(targetX, animationSpec = moveSpec) }
+        visualCaretYJob = scope.launch { caretVisualYAnim.animateTo(targetY, animationSpec = moveSpec) }
+        visualCaretHJob = scope.launch { caretVisualHeightAnim.animateTo(safeH, animationSpec = moveSpec) }
     }
 
     /**
@@ -391,31 +451,47 @@ class MechanicalPhysicsEngine(
         isDelete: Boolean = false,
         triggerHaptic: Boolean = true
     ) {
-        triggerKeystrokeRecoilWithScale(
+        triggerKeystrokeRecoilInternal(
             isDelete = isDelete,
             impulseScale = 1.0f,
             emitSparks = true,
-            triggerHaptic = triggerHaptic
+            triggerHaptic = triggerHaptic,
+            hapticEvent = if (isDelete) {
+                TypewriterHapticEvent.BACKSPACE_DETENT
+            } else {
+                TypewriterHapticEvent.KEY_CLICK
+            }
         )
     }
 
-    private fun triggerKeystrokeRecoilWithScale(
+    private fun triggerKeystrokeRecoilInternal(
         isDelete: Boolean,
         impulseScale: Float,
         emitSparks: Boolean,
-        triggerHaptic: Boolean
+        triggerHaptic: Boolean,
+        hapticEvent: TypewriterHapticEvent
     ) {
         caretIdleSeconds = 0f
         caretBlinkAlpha = 1f
         if (triggerHaptic && hapticsEnabled) {
-            hapticFeedback?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (hapticEngine != null) {
+                hapticEngine.trigger(hapticEvent)
+            } else {
+                hapticFeedback?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
             onHapticTrigger?.invoke(isDelete)
         }
 
+        // Coalesce ultra-rapid keystroke recoil animations (<18ms apart) to prevent coroutine churn
+        val nowNanos = System.nanoTime()
+        val isCoalescedBurst = lastRecoilTriggerNanos != 0L && (nowNanos - lastRecoilTriggerNanos) < 18_000_000L
+        lastRecoilTriggerNanos = nowNanos
+
         val currentTuning = tuning
         val isReduced = reducedMotion
-        val amplitudeScale = (if (isReduced) 0.16f else currentTuning.bounce.coerceIn(0.35f, 1.5f)) *
-            impulseScale.coerceIn(0.25f, 1.4f)
+        val amplitudeScale = (if (isReduced) 0.16f else currentTuning.bounce.coerceIn(0.35f, 1.4f)) *
+            impulseScale.coerceIn(0.25f, 1.35f) *
+            (if (isCoalescedBurst) 0.65f else 1.0f)
 
         val offsetYSpec = if (isReduced) {
             SpringProfiles.ReducedMotionTrack
@@ -441,36 +517,40 @@ class MechanicalPhysicsEngine(
             )
         }
 
-        val offsetImpulseVel = (if (isDelete) 210f else 340f) * amplitudeScale
-        val tiltImpulseVel = if (isReduced) 0f else (if (isDelete) -32f else 26f) * amplitudeScale
-        val scaleImpulseVel = (if (isDelete) -1.0f else -1.55f) * amplitudeScale
-        val strikerSwingVel = if (isReduced) 4f else (if (isDelete) 10f else 24f) * amplitudeScale.coerceIn(0.4f, 1.4f)
+        val offsetImpulseVel = (if (isDelete) 180f else 280f) * amplitudeScale
+        val tiltImpulseVel = if (isReduced) 0f else (if (isDelete) -24f else 20f) * amplitudeScale
+        val scaleImpulseVel = (if (isDelete) -0.85f else -1.25f) * amplitudeScale
+        val strikerSwingVel = if (isReduced) 4f else (if (isDelete) 10f else 22f) * amplitudeScale.coerceIn(0.4f, 1.3f)
 
-        scope.launch {
+        recoilYJob?.cancel()
+        recoilYJob = scope.launch {
             recoilOffsetYAnim.animateTo(
                 targetValue = 0f,
                 animationSpec = offsetYSpec,
                 initialVelocity = offsetImpulseVel
             )
         }
-        scope.launch {
+        recoilTiltJob?.cancel()
+        recoilTiltJob = scope.launch {
             recoilTiltDegAnim.animateTo(
                 targetValue = 0f,
                 animationSpec = tiltSpec,
                 initialVelocity = tiltImpulseVel
             )
         }
-        scope.launch {
+        recoilScaleJob?.cancel()
+        recoilScaleJob = scope.launch {
             recoilScaleAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = SpringProfiles.RecoilScale,
                 initialVelocity = scaleImpulseVel
             )
         }
-        scope.launch {
+        strikerJob?.cancel()
+        strikerJob = scope.launch {
             strikerThrowAnim.animateTo(
                 targetValue = 0f,
-                animationSpec = offsetYSpec,
+                animationSpec = if (isReduced) SpringProfiles.ReducedMotionTrack else SpringProfiles.StrikerThrow,
                 initialVelocity = strikerSwingVel
             )
         }
@@ -548,7 +628,8 @@ class MechanicalPhysicsEngine(
         if (abs(targetBloom - lastBloomTarget) > 0.014f || (abs(resolvedVelX) < 4f && abs(lastBloomTarget - 1f) > 0.005f)) {
             val finalTarget = if (abs(resolvedVelX) < 4f) 1f else targetBloom
             lastBloomTarget = finalTarget
-            scope.launch {
+            bloomJob?.cancel()
+            bloomJob = scope.launch {
                 spotlightBloomAnim.animateTo(
                     targetValue = finalTarget,
                     animationSpec = if (isReduced) SpringProfiles.ReducedMotionSpotlight else SpringProfiles.SpotlightBloom
@@ -677,11 +758,14 @@ fun rememberMechanicalPhysicsEngine(
 ): MechanicalPhysicsEngine {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val hapticEngine = rememberTypewriterHapticEngine(enabled = hapticsEnabled)
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val engine = remember(scope, haptic) {
+    val engine = remember(scope, haptic, hapticEngine) {
         MechanicalPhysicsEngine(
             scope = scope,
             hapticFeedback = haptic,
+            hapticEngine = hapticEngine,
             onHapticTrigger = onHapticTrigger,
             initialTuning = tuning,
             initialReducedMotion = reducedMotion,
@@ -701,14 +785,21 @@ fun rememberMechanicalPhysicsEngine(
         engine.setHapticsEnabled(hapticsEnabled)
     }
 
-    LaunchedEffect(engine) {
-        while (true) {
-            withFrameNanos { frameTimeNanos ->
-                engine.stepFrame(
-                    frameTimeNanos = frameTimeNanos,
-                    viewportWidth = viewportWidthProvider(),
-                    viewportHeight = viewportHeightProvider()
-                )
+    // Lifecycle-scoped frame loop: pauses completely when backgrounded/paused to protect battery & GPU
+    LaunchedEffect(engine, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (true) {
+                    withFrameNanos { frameTimeNanos ->
+                        engine.stepFrame(
+                            frameTimeNanos = frameTimeNanos,
+                            viewportWidth = viewportWidthProvider(),
+                            viewportHeight = viewportHeightProvider()
+                        )
+                    }
+                }
+            } finally {
+                engine.pauseFrameTicker()
             }
         }
     }
