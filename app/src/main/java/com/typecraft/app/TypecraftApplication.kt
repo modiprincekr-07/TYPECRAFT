@@ -3,9 +3,12 @@ package com.typecraft.app
 import android.app.Application
 import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
+import com.typecraft.app.data.local.NoteEntity
 import com.typecraft.app.data.local.ThemePreferencesDataStore
 import com.typecraft.app.data.local.TypecraftDatabase
 import com.typecraft.app.data.repository.NotesRepository
+import com.typecraft.app.data.repository.PinnedNotificationSync
+import com.typecraft.app.notifications.PinnedNoteNotificationManager
 import com.typecraft.app.ui.theme.ThemeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +34,34 @@ class TypecraftApplication : Application() {
         TypecraftDatabase.getInstance(applicationContext)
     }
 
+    private val notificationSync = object : PinnedNotificationSync {
+        override fun onNoteUpdated(note: NoteEntity) {
+            PinnedNoteNotificationManager.showOrUpdatePinnedNote(applicationContext, note)
+        }
+
+        override fun onNoteRemoved(noteId: Long) {
+            PinnedNoteNotificationManager.cancelPinnedNote(applicationContext, noteId)
+        }
+
+        override fun onPinnedNotesSynced(
+            pinnedNotes: List<NoteEntity>,
+            allowForegroundStart: Boolean
+        ) {
+            PinnedNoteNotificationManager.syncPinnedNotesAndAnchor(
+                context = applicationContext,
+                pinnedNotes = pinnedNotes,
+                allowForegroundStart = allowForegroundStart
+            )
+        }
+    }
+
     val notesRepository: NotesRepository by lazy {
         NotesRepository(
             noteDao = database.noteDao(),
             categoryDao = database.categoryDao(),
             labelDao = database.labelDao(),
-            draftDataStore = activeDraftDataStore
+            draftDataStore = activeDraftDataStore,
+            notificationSync = notificationSync
         )
     }
 
@@ -45,5 +70,10 @@ class TypecraftApplication : Application() {
             preferencesDataStore = themePreferencesDataStore,
             scope = applicationScope
         )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        PinnedNoteNotificationManager.ensureChannel(this)
     }
 }

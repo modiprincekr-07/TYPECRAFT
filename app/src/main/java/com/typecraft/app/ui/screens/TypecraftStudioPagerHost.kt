@@ -16,6 +16,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +44,12 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+data class DeepLinkCommand(
+    val token: Long,
+    val noteId: Long,
+    val focusEditor: Boolean
+)
+
 /**
  * Computes whether [HorizontalPager] should allow horizontal swipes without fighting
  * active slider drags, text selection handle drags, or active vertical/horizontal child scrolling.
@@ -66,6 +73,7 @@ fun TypecraftStudioPagerHost(
     notesRepository: NotesRepository,
     persistScope: CoroutineScope,
     themeMode: TypecraftThemeMode,
+    deepLinkCommand: DeepLinkCommand? = null,
     onSelectTheme: (TypecraftThemeMode) -> Unit,
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
@@ -81,9 +89,26 @@ fun TypecraftStudioPagerHost(
     )
 
     var activeNoteId by remember { mutableStateOf<Long?>(null) }
+    var editorFocusRequestToken by remember { mutableLongStateOf(0L) }
+    var editorFocusTargetNoteId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(notesRepository) {
-        activeNoteId = notesRepository.resolveInitialActiveNoteId()
+        if (activeNoteId == null) {
+            activeNoteId = notesRepository.resolveInitialActiveNoteId()
+        }
+    }
+
+    LaunchedEffect(deepLinkCommand) {
+        val cmd = deepLinkCommand ?: return@LaunchedEffect
+        val existing = notesRepository.getNoteWithRelations(cmd.noteId)?.note ?: return@LaunchedEffect
+        if (existing.isTrashed) return@LaunchedEffect
+        notesRepository.setActiveNoteId(cmd.noteId)
+        activeNoteId = cmd.noteId
+        if (cmd.focusEditor) {
+            editorFocusTargetNoteId = cmd.noteId
+            editorFocusRequestToken++
+        }
+        pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
     }
 
     // If the currently open note gets trashed or permanently deleted from Library, switch cleanly
@@ -205,7 +230,16 @@ fun TypecraftStudioPagerHost(
                     .fillMaxWidth()
             ) { pageIndex ->
                 when (pageIndex) {
-                    TypecraftPage.PINNED.index -> PinnedVaultScreen()
+                    TypecraftPage.PINNED.index -> PinnedVaultScreen(
+                        notesRepository = notesRepository,
+                        onOpenNote = { noteId ->
+                            scope.launch {
+                                notesRepository.setActiveNoteId(noteId)
+                                activeNoteId = noteId
+                                pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+                            }
+                        }
+                    )
                     TypecraftPage.TYPE.index -> HomeEditorScreen(
                         controlsDataStore = controlsDataStore,
                         themeMode = themeMode,
@@ -214,6 +248,8 @@ fun TypecraftStudioPagerHost(
                         activeNoteId = activeNoteId,
                         persistScope = persistScope,
                         draftDataStore = draftDataStore,
+                        focusRequestToken = editorFocusRequestToken,
+                        focusTargetNoteId = editorFocusTargetNoteId,
                         hostedInPager = true,
                         onSliderDragActiveChange = { active -> isSliderDragging = active },
                         onSelectionActiveChange = { active -> isSelectionActive = active },

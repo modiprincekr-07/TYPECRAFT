@@ -16,19 +16,30 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
+ * Decoupled notification shade synchronization hook invoked whenever pinned notes change.
+ */
+interface PinnedNotificationSync {
+    fun onNoteUpdated(note: NoteEntity)
+    fun onNoteRemoved(noteId: Long)
+    fun onPinnedNotesSynced(pinnedNotes: List<NoteEntity>, allowForegroundStart: Boolean)
+}
+
+/**
  * Offline-first repository coordinating Room persistence for Notes, Categories, and Labels,
- * plus active note resolution and Part 5 draft migration.
+ * active note resolution, Part 5 draft migration, and live notification pinning sync.
  */
 class NotesRepository(
     private val noteDao: NoteDao,
     private val categoryDao: CategoryDao,
     private val labelDao: LabelDao,
     private val draftDataStore: ActiveDraftDataStore,
+    private val notificationSync: PinnedNotificationSync? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
     private val initMutex = Mutex()
 
     val allNotes: Flow<List<NoteWithRelations>> = noteDao.observeAllNotesWithRelations()
+    val notificationPinnedNotes: Flow<List<NoteWithRelations>> = noteDao.observeNotificationPinnedNotes()
     val categories: Flow<List<CategoryEntity>> = categoryDao.observeCategories()
     val labels: Flow<List<LabelEntity>> = labelDao.observeLabels()
 
@@ -118,6 +129,9 @@ class NotesRepository(
             updatedAt = now
         )
         noteDao.updateNote(updated)
+        if (updated.isNotificationPinned && !updated.isTrashed) {
+            notificationSync?.onNoteUpdated(updated)
+        }
     }
 
     suspend fun updateCursorPosition(noteId: Long, cursorPosition: Int) {
@@ -158,7 +172,26 @@ class NotesRepository(
 
     suspend fun toggleNotificationPin(noteId: Long) {
         val existing = noteDao.getNoteById(noteId) ?: return
-        noteDao.setNotificationPinned(noteId, !existing.isNotificationPinned, clockMs())
+        val nextPinned = !existing.isNotificationPinned
+        noteDao.setNotificationPinned(noteId, nextPinned, clockMs())
+        if (!nextPinned) {
+            notificationSync?.onNoteRemoved(noteId)
+        }
+        val allPinned = noteDao.getNotificationPinnedNotes()
+        notificationSync?.onPinnedNotesSynced(allPinned, allowForegroundStart = true)
+    }
+
+    suspend fun unpinNotification(noteId: Long) {
+        noteDao.setNotificationPinned(noteId, false, clockMs())
+        notificationSync?.onNoteRemoved(noteId)
+        val allPinned = noteDao.getNotificationPinnedNotes()
+        notificationSync?.onPinnedNotesSynced(allPinned, allowForegroundStart = true)
+    }
+
+    suspend fun restoreAllPinnedNotifications(allowForegroundStart: Boolean = true): Int {
+        val allPinned = noteDao.getNotificationPinnedNotes()
+        notificationSync?.onPinnedNotesSynced(allPinned, allowForegroundStart = allowForegroundStart)
+        return allPinned.size
     }
 
     suspend fun toggleFavourite(noteId: Long) {
@@ -172,6 +205,9 @@ class NotesRepository(
 
     suspend fun moveToTrash(noteId: Long) {
         noteDao.moveToTrash(noteId, clockMs())
+        notificationSync?.onNoteRemoved(noteId)
+        val allPinned = noteDao.getNotificationPinnedNotes()
+        notificationSync?.onPinnedNotesSynced(allPinned, allowForegroundStart = true)
     }
 
     suspend fun restoreFromTrash(noteId: Long) {
@@ -180,6 +216,9 @@ class NotesRepository(
 
     suspend fun deleteNotePermanently(noteId: Long) {
         noteDao.deleteNoteById(noteId)
+        notificationSync?.onNoteRemoved(noteId)
+        val allPinned = noteDao.getNotificationPinnedNotes()
+        notificationSync?.onPinnedNotesSynced(allPinned, allowForegroundStart = true)
     }
 
     suspend fun assignCategory(noteId: Long, categoryId: Long?) {

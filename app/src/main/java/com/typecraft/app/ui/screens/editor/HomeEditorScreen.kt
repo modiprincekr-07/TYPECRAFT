@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -61,6 +63,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.lifecycle.Lifecycle
@@ -138,6 +141,8 @@ fun HomeEditorScreen(
     activeNoteId: Long? = null,
     persistScope: CoroutineScope? = null,
     draftDataStore: ActiveDraftDataStore? = null,
+    focusRequestToken: Long = 0L,
+    focusTargetNoteId: Long? = null,
     hostedInPager: Boolean = false,
     onSliderDragActiveChange: (Boolean) -> Unit = {},
     onSelectionActiveChange: (Boolean) -> Unit = {},
@@ -153,6 +158,8 @@ fun HomeEditorScreen(
     val density = LocalDensity.current
     val uriHandler = LocalUriHandler.current
     val viewConfiguration = LocalViewConfiguration.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val bodyFocusRequester = remember { FocusRequester() }
 
     val persistedSettings by controlsDataStore.settingsFlow.collectAsStateWithLifecycle(
         initialValue = EditorControlSettings()
@@ -185,6 +192,28 @@ fun HomeEditorScreen(
     var loadedNoteId by remember { mutableStateOf<Long?>(null) }
     var autosaveStatus by remember { mutableStateOf(AutosaveStatus.IDLE) }
     var lastSavedSignature by remember { mutableStateOf<Triple<String, String, RichDocumentData>?>(null) }
+    var isCurrentNoteNotificationPinned by remember { mutableStateOf(false) }
+
+    val observedActiveNote by (
+        if (notesRepository != null && loadedNoteId != null) {
+            notesRepository.observeNote(loadedNoteId!!).collectAsStateWithLifecycle(initialValue = null)
+        } else {
+            remember { mutableStateOf(null) }
+        }
+        )
+
+    LaunchedEffect(observedActiveNote?.note?.isNotificationPinned) {
+        observedActiveNote?.note?.let { isCurrentNoteNotificationPinned = it.isNotificationPinned }
+    }
+
+    LaunchedEffect(focusRequestToken, loadedNoteId, hasHydratedDraft) {
+        if (focusRequestToken > 0L && hasHydratedDraft &&
+            (focusTargetNoteId == null || loadedNoteId == focusTargetNoteId)
+        ) {
+            bodyFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
 
     val undoRedoManager = remember { UndoRedoManager() }
     var canUndo by remember { mutableStateOf(false) }
@@ -768,6 +797,27 @@ fun HomeEditorScreen(
                                 )
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
                         )
+                        if (notesRepository != null && loadedNoteId != null) {
+                            val pinInteraction = remember { MutableInteractionSource() }
+                            BasicText(
+                                text = if (isCurrentNoteNotificationPinned) "TRAY·PINNED" else "PIN·TRAY",
+                                style = typography.controlLabel.copy(
+                                    color = if (isCurrentNoteNotificationPinned) colors.capsuleAccent else colors.inkSecondary
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable(
+                                        interactionSource = pinInteraction,
+                                        indication = null,
+                                        role = Role.Switch,
+                                        onClick = {
+                                            val id = loadedNoteId ?: return@clickable
+                                            scope.launch { notesRepository.toggleNotificationPin(id) }
+                                        }
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                     BasicText(
                         text = "$wordCount W · $charCount C",
@@ -894,7 +944,7 @@ fun HomeEditorScreen(
                         cursorColor = colors.caretColor,
                         imeAction = ImeAction.Default,
                         minHeightDp = 220,
-                        extraModifier = checklistTapModifier,
+                        extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
                         onLayout = { bodyLayout = it },
                         onPositioned = { bodyCoords = it },
                         onFocused = { activeField = EditorFieldId.BODY }
