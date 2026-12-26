@@ -117,6 +117,7 @@ class MechanicalPhysicsEngine(
     val caretVisualYProvider: () -> Float = { caretVisualYAnim.value }
     val caretVisualHeightProvider: () -> Float = { caretVisualHeightAnim.value.coerceAtLeast(12f) }
     val caretBlinkAlphaProvider: () -> Float = { caretBlinkAlpha }
+    val elapsedSecondsProvider: () -> Float = { elapsedSeconds }
 
     fun updateTuning(params: MechanicalTuningParams) {
         tuning = params.clamped()
@@ -633,6 +634,28 @@ class MechanicalPhysicsEngine(
             strikeY = strikeY,
             bloomMultiplier = spotlightBloomAnim.value,
             sparkColor = sparkColor,
+            isDarkTheme = isDarkTheme,
+            reducedMotion = reducedMotion
+        )
+    }
+
+    /**
+     * Renders the restrained star cluster attached directly to the moving carriage.
+     */
+    fun drawCarriageStars(
+        drawScope: DrawScope,
+        carriageX: Float,
+        carriageY: Float,
+        lightIntensity: Float,
+        starColor: Color,
+        isDarkTheme: Boolean
+    ) {
+        particleSystem.drawCarriageAttachedStars(
+            drawScope = drawScope,
+            carriageX = carriageX,
+            carriageY = carriageY,
+            lightIntensity = lightIntensity,
+            starColor = starColor,
             isDarkTheme = isDarkTheme,
             reducedMotion = reducedMotion
         )

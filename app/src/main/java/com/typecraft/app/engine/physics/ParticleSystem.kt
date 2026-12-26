@@ -29,6 +29,7 @@ class ParticleSystem(
         const val DEFAULT_SPARK_CAPACITY = 20
         private const val CARRIAGE_ATTACHED_COUNT = 10
         private const val RAIL_ATTACHED_COUNT = 14
+        private const val CARRIAGE_STAR_COUNT = 7
         private const val STRAND_COUNT_PER_SIDE = 5
         private const val TWO_PI = (PI * 2.0).toFloat()
         private const val BASE_AIR_DRAG = 2.1f
@@ -81,6 +82,14 @@ class ParticleSystem(
     private val strandStrokeThin = Stroke(width = 0.75f, cap = StrokeCap.Round)
     private val strandStrokeFine = Stroke(width = 0.55f, cap = StrokeCap.Round)
 
+    // Pre-allocated carriage-attached micro-star cluster (relative offsets around carriage)
+    private val carriageStarRelX = floatArrayOf(-30f, -19f, -9f, 4f, 16f, 27f, -24f)
+    private val carriageStarRelY = floatArrayOf(-16f, -24f, -13f, -22f, -18f, -12f, 11f)
+    private val carriageStarLagWeights = floatArrayOf(0.022f, 0.030f, 0.016f, 0.019f, 0.027f, 0.034f, 0.025f)
+    private val carriageStarPhases = floatArrayOf(0.3f, 1.4f, 2.5f, 3.6f, 4.7f, 5.4f, 0.9f)
+    private val carriageStarSizes = floatArrayOf(1.1f, 1.45f, 0.95f, 1.3f, 1.15f, 0.9f, 1.0f)
+    private val carriageStarTrailX = FloatArray(CARRIAGE_STAR_COUNT)
+
     private var motesInitialized = false
     private var elapsedSeconds = 0f
     private var smoothedVelocityLag = 0f
@@ -113,6 +122,17 @@ class ParticleSystem(
         val effectiveAccelX = if (reducedMotion) 0f else carriageAccelerationX
         val lagSmoothing = (dt * 7.5f).coerceIn(0f, 1f)
         smoothedVelocityLag += (effectiveVelX - smoothedVelocityLag) * lagSmoothing
+
+        // Advance lightweight carriage-attached star inertia trails (exponential decay toward rest)
+        val starSpringBlend = (dt * 11f).coerceIn(0f, 1f)
+        for (i in 0 until CARRIAGE_STAR_COUNT) {
+            val targetTrailX = if (reducedMotion) {
+                0f
+            } else {
+                (-smoothedVelocityLag * carriageStarLagWeights[i]).coerceIn(-24f, 24f)
+            }
+            carriageStarTrailX[i] += (targetTrailX - carriageStarTrailX[i]) * starSpringBlend
+        }
 
         val effectiveGravity = gravityScale.coerceIn(0.2f, 2.5f)
         val dragFactor = exp(-BASE_AIR_DRAG * dt)
@@ -486,6 +506,61 @@ class ParticleSystem(
                     center = Offset(strikeX + dx, strikeY + dy)
                 )
             }
+        }
+    }
+
+    /**
+     * Draws a restrained cluster of tiny 4-point glowing stars tethered directly to the moving
+     * carriage inside the Machine Deck. Stars follow carriage motion with relative inertial trail,
+     * fade naturally, and never enter readable paper text regions.
+     */
+    fun drawCarriageAttachedStars(
+        drawScope: DrawScope,
+        carriageX: Float,
+        carriageY: Float,
+        lightIntensity: Float,
+        starColor: Color,
+        isDarkTheme: Boolean,
+        reducedMotion: Boolean
+    ) {
+        val safeLight = lightIntensity.coerceIn(0.1f, 1.35f)
+        val themeScale = if (isDarkTheme) 0.92f else 0.48f
+        val motionScale = if (reducedMotion) 0.15f else 1.0f
+        val maxY = (drawScope.size.height - 4f).coerceAtLeast(8f)
+        val minY = 4f
+        val maxX = (drawScope.size.width - 4f).coerceAtLeast(8f)
+
+        for (i in 0 until CARRIAGE_STAR_COUNT) {
+            val driftX = sin(elapsedSeconds * 1.4f + carriageStarPhases[i]) * 2.2f * motionScale
+            val driftY = cos(elapsedSeconds * 1.15f + carriageStarPhases[i] * 1.3f) * 1.6f * motionScale
+            val sx = (carriageX + carriageStarRelX[i] + carriageStarTrailX[i] + driftX).coerceIn(4f, maxX)
+            val sy = (carriageY + carriageStarRelY[i] + driftY).coerceIn(minY, maxY)
+
+            val shimmer = 0.55f + 0.45f * sin(elapsedSeconds * (1.8f + i * 0.25f) + carriageStarPhases[i])
+            val trailBoost = (abs(carriageStarTrailX[i]) / 18f).coerceIn(0f, 0.28f)
+            val alpha = ((0.32f + shimmer * 0.42f + trailBoost) * themeScale * safeLight).coerceIn(0.05f, 0.82f)
+            val needle = carriageStarSizes[i] * (2.2f + shimmer * 0.9f)
+
+            val sc = starColor.copy(alpha = alpha)
+            drawScope.drawLine(
+                color = sc,
+                start = Offset(sx - needle, sy),
+                end = Offset(sx + needle, sy),
+                strokeWidth = 0.85f,
+                cap = StrokeCap.Round
+            )
+            drawScope.drawLine(
+                color = sc,
+                start = Offset(sx, sy - needle),
+                end = Offset(sx, sy + needle),
+                strokeWidth = 0.85f,
+                cap = StrokeCap.Round
+            )
+            drawScope.drawCircle(
+                color = starColor.copy(alpha = (alpha * 1.1f).coerceAtMost(0.95f)),
+                radius = carriageStarSizes[i] * 0.65f,
+                center = Offset(sx, sy)
+            )
         }
     }
 

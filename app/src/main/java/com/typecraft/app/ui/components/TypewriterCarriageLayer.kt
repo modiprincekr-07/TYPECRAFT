@@ -46,47 +46,48 @@ fun PaperAtmosphereLightingLayer(
         val sy = physicsEngine.spotlightYProvider()
         val cx = physicsEngine.capsuleXProvider()
         val bloom = physicsEngine.spotlightBloomProvider()
+        val strike = physicsEngine.strikerThrowProvider()
 
-        // 1. Soft atmospheric ambient darkness veil inside paper bounds (controlled by Low)
+        // 1. Subtle ambient dimming inside paper bounds (controlled cleanly by Low without hiding ink)
         val darknessAlpha = if (colors.isDark) {
-            (controls.low * 0.50f).coerceIn(0f, 0.58f)
+            (controls.low * 0.36f).coerceIn(0f, 0.42f)
         } else {
-            (controls.low * 0.07f).coerceIn(0f, 0.11f)
+            (controls.low * 0.05f).coerceIn(0f, 0.08f)
         }
         if (darknessAlpha > 0.005f) {
             drawRect(color = Color.Black.copy(alpha = darknessAlpha))
         }
 
-        // 2. Soft layered elliptical warm spotlight (originating upward from the carriage column)
-        drawPaperSoftSpotlight(
+        // 2. Localized machine-upward spill lighting along the lower paper entry (NO huge screen flood)
+        drawPaperLocalizedSpill(
             sx = sx,
             sy = sy,
             bloom = bloom,
+            strikerThrow = strike,
             controls = controls,
             colors = colors
         )
 
-        // 3. Layer 3 (Custom Insertion Position): ultra-subtle paper margin index ticks aligned cleanly
-        // at active line height without placing opaque geometry over Title, Subtitle, or Body glyphs
+        // 3. Layer 3: ultra-subtle paper margin index ticks aligned at active line height
         val tickY = sy.coerceIn(14.dp.toPx(), (size.height - 14.dp.toPx()).coerceAtLeast(14.dp.toPx()))
-        val tickColor = colors.capsuleAccent.copy(alpha = if (colors.isDark) 0.24f else 0.28f)
+        val tickColor = colors.capsuleAccent.copy(alpha = if (colors.isDark) 0.22f else 0.26f)
         drawLine(
             color = tickColor,
             start = Offset(4.dp.toPx(), tickY),
-            end = Offset(11.dp.toPx(), tickY),
+            end = Offset(10.dp.toPx(), tickY),
             strokeWidth = 1.dp.toPx(),
             cap = StrokeCap.Round
         )
         drawLine(
             color = tickColor,
-            start = Offset(size.width - 11.dp.toPx(), tickY),
+            start = Offset(size.width - 10.dp.toPx(), tickY),
             end = Offset(size.width - 4.dp.toPx(), tickY),
             strokeWidth = 1.dp.toPx(),
             cap = StrokeCap.Round
         )
 
-        // Subtle column drop-line from caret downward toward the platen striker
-        val beamBottomAlpha = (if (colors.isDark) 0.07f else 0.05f) * controls.light.coerceIn(0f, 1.2f)
+        // Whisper-thin platen alignment guide downward from active caret column
+        val beamBottomAlpha = (if (colors.isDark) 0.045f else 0.035f) * controls.light.coerceIn(0f, 1.2f)
         if (beamBottomAlpha > 0.005f && tickY < size.height - 6f) {
             drawLine(
                 brush = Brush.verticalGradient(
@@ -96,18 +97,9 @@ fun PaperAtmosphereLightingLayer(
                 ),
                 start = Offset(cx.coerceIn(14f, size.width - 14f), tickY),
                 end = Offset(cx.coerceIn(14f, size.width - 14f), size.height),
-                strokeWidth = 1.2.dp.toPx()
+                strokeWidth = 1.0.dp.toPx()
             )
         }
-
-        // 4. Restrained atmospheric stars & dust motes floating strictly inside paper spotlight cone
-        physicsEngine.drawParticles(
-            drawScope = this,
-            moteColor = if (colors.isDark) colors.spotlightCore else colors.capsuleAccent,
-            sparkColor = colors.capsuleAccent,
-            isDarkTheme = colors.isDark,
-            includeSparks = false
-        )
     }
 }
 
@@ -127,11 +119,13 @@ fun TypewriterMachineDeck(
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
-    // Pre-allocated catenary Bezier paths (zero heap allocations inside draw phase)
+    // Pre-allocated catenary Bezier & micro-arc paths (zero heap allocations inside draw phase)
     val leftWirePathPrimary = remember { Path() }
     val leftWirePathSecondary = remember { Path() }
     val rightWirePathPrimary = remember { Path() }
     val rightWirePathSecondary = remember { Path() }
+    val fulcrumLeadPath = remember { Path() }
+    val microArcPath = remember { Path() }
 
     Canvas(
         modifier = modifier
@@ -173,8 +167,10 @@ fun TypewriterMachineDeck(
         val strikerThrow = physicsEngine.strikerThrowProvider()
         val rollerAngleRad = physicsEngine.rollerAngleRadProvider()
         val platenRollerAngleRad = physicsEngine.platenRollerAngleRadProvider()
+        val elapsedSec = physicsEngine.elapsedSecondsProvider()
         val carriageSizeScale = (recoilScale * controls.size).coerceIn(0.65f, 1.55f)
         val lightIntensity = (controls.light * bloom).coerceIn(0f, 1.45f)
+        val isReduced = physicsEngine.reducedMotion
 
         // Vertical proportions scaled smoothly from measured deck height h (zero fixed pixel assumptions)
         val platenCenterY = h * 0.25f
@@ -204,12 +200,14 @@ fun TypewriterMachineDeck(
             colors = colors
         )
 
-        // 3. Layer 7: Integrated Fine Electrical Wiring (dynamic Bezier catenary) & Web Filaments
+        // 3. Layer 7: Integrated Fine Electrical Wiring, Pulses & Localized Joint Micro-Arcs
         drawIntegratedElectricalWiring(
             leftPrimary = leftWirePathPrimary,
             leftSecondary = leftWirePathSecondary,
             rightPrimary = rightWirePathPrimary,
             rightSecondary = rightWirePathSecondary,
+            fulcrumLead = fulcrumLeadPath,
+            microArc = microArcPath,
             chassisLeftX = railLeftX + 5.dp.toPx(),
             chassisRightX = railRightX - 5.dp.toPx(),
             deckHeight = h,
@@ -217,7 +215,10 @@ fun TypewriterMachineDeck(
             carriageX = deckCarriageX,
             carriageY = railY + recoilY * 0.35f,
             velocityX = velX,
+            strikerThrow = strikerThrow,
+            elapsedSeconds = elapsedSec,
             lightIntensity = lightIntensity,
+            reducedMotion = isReduced,
             colors = colors
         )
 
@@ -232,14 +233,20 @@ fun TypewriterMachineDeck(
             spotlightXOverride = deckSpotlightX
         )
 
-        // 4. Layer 8b (Pre-carriage ambient beam onto platen)
+        // 4. Part 11: Machine as Primary Light Source — focused warm carriage glow & strike flash
         if (lightIntensity > 0.02f) {
-            val emitterOrigin = Offset(deckSpotlightX, platenCenterY + platenRadius * 0.4f)
-            val glowRadius = (h * 1.15f).coerceAtLeast(36f)
+            val emitterOrigin = Offset(deckSpotlightX, platenCenterY + platenRadius * 0.65f)
+            val focusScale = (controls.spread.coerceIn(0.4f, 1.4f) * controls.size.coerceIn(0.65f, 1.4f))
+            val glowRadius = (36.dp.toPx() * focusScale).coerceAtLeast(24.dp.toPx())
+            val strikeBoost = (1f + strikerThrow.coerceIn(0f, 1f) * 0.35f)
             drawCircle(
                 brush = Brush.radialGradient(
-                    0.0f to colors.spotlightCore.copy(alpha = (if (colors.isDark) 0.28f else 0.14f) * lightIntensity.coerceIn(0f, 1.2f)),
-                    0.55f to colors.spotlightMid.copy(alpha = (if (colors.isDark) 0.12f else 0.06f) * lightIntensity.coerceIn(0f, 1.2f)),
+                    0.0f to colors.spotlightCore.copy(
+                        alpha = ((if (colors.isDark) 0.34f else 0.16f) * lightIntensity * strikeBoost).coerceIn(0f, 0.52f)
+                    ),
+                    0.50f to colors.spotlightMid.copy(
+                        alpha = ((if (colors.isDark) 0.14f else 0.06f) * lightIntensity).coerceIn(0f, 0.22f)
+                    ),
                     1.0f to Color.Transparent,
                     center = emitterOrigin,
                     radius = glowRadius
@@ -273,7 +280,17 @@ fun TypewriterMachineDeck(
             colors = colors
         )
 
-        // 7. Layer 8b: Striker Impact Sparks around the platen strike zone
+        // 7. Part 10: Lightweight moving glowing star cluster tethered strictly to carriage
+        physicsEngine.drawCarriageStars(
+            drawScope = this,
+            carriageX = deckCarriageX,
+            carriageY = railY + recoilY * 0.35f,
+            lightIntensity = lightIntensity,
+            starColor = if (colors.isDark) colors.spotlightCore else colors.capsuleAccent,
+            isDarkTheme = colors.isDark
+        )
+
+        // 8. Layer 8b: Striker Impact Sparks around the platen strike zone
         physicsEngine.drawMachineSparks(
             drawScope = this,
             strikeX = deckCarriageX,
@@ -284,89 +301,65 @@ fun TypewriterMachineDeck(
     }
 }
 
-private fun DrawScope.drawPaperSoftSpotlight(
+private fun DrawScope.drawPaperLocalizedSpill(
     sx: Float,
     sy: Float,
     bloom: Float,
+    strikerThrow: Float,
     controls: EditorControlSettings,
     colors: TypecraftColorPalette
 ) {
     val lightFactor = (controls.light * bloom).coerceIn(0f, 1.35f)
     if (lightFactor <= 0.01f) return
 
-    val spreadScale = controls.spread.coerceIn(0.25f, 1.6f)
-    val reachScale = controls.reach.coerceIn(0.3f, 2.0f)
-    val fallPower = controls.fall.coerceIn(0.2f, 2.0f).pow(0.55f)
-    val midStop = (0.42f / fallPower).coerceIn(0.18f, 0.72f)
-    val outerStop = (0.76f / fallPower.pow(0.4f)).coerceIn(midStop + 0.1f, 0.94f)
+    val spreadScale = controls.spread.coerceIn(0.35f, 1.4f)
+    val reachScale = controls.reach.coerceIn(0.35f, 1.35f)
+    val fallPower = controls.fall.coerceIn(0.35f, 1.8f).pow(0.45f)
+    val midStop = (0.38f / fallPower).coerceIn(0.16f, 0.65f)
 
-    val center = Offset(
-        sx.coerceIn(20f, (size.width - 20f).coerceAtLeast(20f)),
-        sy.coerceIn(24f, (size.height - 16f).coerceAtLeast(24f))
+    // Subtle localized upward bounce illumination strictly from the bottom carriage/striker column
+    val clampedSx = sx.coerceIn(20f, (size.width - 20f).coerceAtLeast(20f))
+    val platenEntryOrigin = Offset(clampedSx, size.height)
+    val platenSpillRadius = (86.dp.toPx() * reachScale * (1f + strikerThrow * 0.08f)).coerceIn(48.dp.toPx(), 132.dp.toPx())
+    val platenSpillAlpha = (if (colors.isDark) 0.14f else 0.07f) * lightFactor
+
+    withTransform({
+        scale(
+            scaleX = 1.28f * spreadScale,
+            scaleY = 0.86f,
+            pivot = platenEntryOrigin
+        )
+    }) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                0.0f to colors.spotlightCore.copy(alpha = platenSpillAlpha.coerceIn(0f, 0.22f)),
+                midStop to colors.spotlightMid.copy(alpha = (platenSpillAlpha * 0.36f).coerceIn(0f, 0.10f)),
+                1.0f to Color.Transparent,
+                center = platenEntryOrigin,
+                radius = platenSpillRadius
+            ),
+            radius = platenSpillRadius,
+            center = platenEntryOrigin
+        )
+    }
+
+    // Whisper-soft focused highlight strictly right behind the active caret word (zero flood)
+    val caretSpotCenter = Offset(
+        clampedSx,
+        sy.coerceIn(20f, (size.height - 16f).coerceAtLeast(20f))
     )
-
-    val outerAlpha = (if (colors.isDark) 0.30f else 0.12f) * lightFactor
-    val midAlpha = (if (colors.isDark) 0.22f else 0.09f) * lightFactor
-    val coreAlpha = (if (colors.isDark) 0.34f else 0.13f) * lightFactor
-
-    // Layer A: Broad elliptical wash across paper around active line
-    val wideRadius = (size.maxDimension * 0.42f).coerceAtLeast(150f)
-    withTransform({
-        scale(
-            scaleX = 1.40f * spreadScale,
-            scaleY = 0.92f * reachScale,
-            pivot = center
-        )
-    }) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.0f to colors.spotlightCore.copy(alpha = (outerAlpha * 0.85f).coerceIn(0f, 0.62f)),
-                midStop to colors.spotlightMid.copy(alpha = (outerAlpha * 0.45f).coerceIn(0f, 0.40f)),
-                outerStop to colors.spotlightMid.copy(alpha = (outerAlpha * 0.12f).coerceIn(0f, 0.16f)),
-                1.0f to Color.Transparent,
-                center = center,
-                radius = wideRadius
-            ),
-            radius = wideRadius,
-            center = center
-        )
-    }
-
-    // Layer B: Soft upward rising beam connecting platen striker column to active line
-    val columnCenter = Offset(center.x, (size.height * 0.92f).coerceAtLeast(center.y))
-    val columnRadius = (size.height * 0.56f * reachScale).coerceAtLeast(110f)
-    withTransform({
-        scale(
-            scaleX = 1.15f * spreadScale,
-            scaleY = 1.0f,
-            pivot = columnCenter
-        )
-    }) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.0f to colors.spotlightCore.copy(alpha = midAlpha.coerceIn(0f, 0.44f)),
-                0.55f to colors.spotlightMid.copy(alpha = (midAlpha * 0.35f).coerceIn(0f, 0.24f)),
-                1.0f to Color.Transparent,
-                center = columnCenter,
-                radius = columnRadius
-            ),
-            radius = columnRadius,
-            center = columnCenter
-        )
-    }
-
-    // Layer C: Gentle focused highlight at current caret word
-    val coreRadius = 64.dp.toPx() * controls.size.coerceIn(0.6f, 1.6f)
+    val caretGlowRadius = (40.dp.toPx() * controls.size.coerceIn(0.6f, 1.5f)).coerceAtLeast(26.dp.toPx())
+    val caretAlpha = (if (colors.isDark) 0.065f else 0.032f) * lightFactor
     drawCircle(
         brush = Brush.radialGradient(
-            0.0f to colors.spotlightCore.copy(alpha = coreAlpha.coerceIn(0f, 0.56f)),
-            0.55f to colors.spotlightMid.copy(alpha = (coreAlpha * 0.28f).coerceIn(0f, 0.24f)),
+            0.0f to colors.spotlightCore.copy(alpha = caretAlpha.coerceIn(0f, 0.12f)),
+            0.55f to colors.spotlightMid.copy(alpha = (caretAlpha * 0.30f).coerceIn(0f, 0.05f)),
             1.0f to Color.Transparent,
-            center = center,
-            radius = coreRadius
+            center = caretSpotCenter,
+            radius = caretGlowRadius
         ),
-        radius = coreRadius,
-        center = center
+        radius = caretGlowRadius,
+        center = caretSpotCenter
     )
 }
 
@@ -617,6 +610,8 @@ private fun DrawScope.drawIntegratedElectricalWiring(
     leftSecondary: Path,
     rightPrimary: Path,
     rightSecondary: Path,
+    fulcrumLead: Path,
+    microArc: Path,
     chassisLeftX: Float,
     chassisRightX: Float,
     deckHeight: Float,
@@ -624,28 +619,39 @@ private fun DrawScope.drawIntegratedElectricalWiring(
     carriageX: Float,
     carriageY: Float,
     velocityX: Float,
+    strikerThrow: Float,
+    elapsedSeconds: Float,
     lightIntensity: Float,
+    reducedMotion: Boolean,
     colors: TypecraftColorPalette
 ) {
     val copperWire = colors.capsuleAccent.copy(alpha = if (colors.isDark) 0.58f else 0.72f)
     val insulatedWire = colors.carriageHousingTop.copy(alpha = if (colors.isDark) 0.72f else 0.85f)
+    val cyanSpark = Color(0xFF7AE8FF)
     val terminalY = (deckHeight - 5.dp.toPx()).coerceAtLeast(railY + 8.dp.toPx())
     val carriageJunctionY = carriageY + 6.dp.toPx()
-    val swayX = (velocityX * 0.012f).coerceIn(-12.dp.toPx(), 12.dp.toPx())
+    val swayX = if (reducedMotion) 0f else (velocityX * 0.012f).coerceIn(-12.dp.toPx(), 12.dp.toPx())
+
+    // Anchored chassis busbar runs along bottom frame between left & right terminal blocks
+    val lStartX = chassisLeftX + 3.dp.toPx()
+    val rStartX = chassisRightX - 3.dp.toPx()
+    drawLine(
+        color = insulatedWire.copy(alpha = 0.45f),
+        start = Offset(lStartX, terminalY),
+        end = Offset(rStartX, terminalY),
+        strokeWidth = 1.0.dp.toPx(),
+        cap = StrokeCap.Round
+    )
 
     // Left braided wire harness from left chassis lug -> carriage underside terminal
-    val lStartX = chassisLeftX + 3.dp.toPx()
     val lEndX = (carriageX - 11.dp.toPx()).coerceAtLeast(lStartX + 4f)
+    val lc1x = lStartX + (lEndX - lStartX) * 0.30f
+    val lc1y = terminalY + 2.dp.toPx()
+    val lc2x = lStartX + (lEndX - lStartX) * 0.72f - swayX
+    val lc2y = terminalY + 1.dp.toPx()
     leftPrimary.reset()
     leftPrimary.moveTo(lStartX, terminalY - 1.dp.toPx())
-    leftPrimary.cubicTo(
-        lStartX + (lEndX - lStartX) * 0.30f,
-        terminalY + 2.dp.toPx(),
-        lStartX + (lEndX - lStartX) * 0.72f - swayX,
-        terminalY + 1.dp.toPx(),
-        lEndX,
-        carriageJunctionY
-    )
+    leftPrimary.cubicTo(lc1x, lc1y, lc2x, lc2y, lEndX, carriageJunctionY)
     drawPath(path = leftPrimary, color = insulatedWire, style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round))
 
     leftSecondary.reset()
@@ -661,18 +667,14 @@ private fun DrawScope.drawIntegratedElectricalWiring(
     drawPath(path = leftSecondary, color = copperWire, style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round))
 
     // Right return wire harness from right chassis lug -> carriage underside terminal
-    val rStartX = chassisRightX - 3.dp.toPx()
     val rEndX = (carriageX + 11.dp.toPx()).coerceAtMost(rStartX - 4f)
+    val rc1x = rStartX + (rEndX - rStartX) * 0.30f
+    val rc1y = terminalY + 2.dp.toPx()
+    val rc2x = rStartX + (rEndX - rStartX) * 0.72f - swayX
+    val rc2y = terminalY + 1.dp.toPx()
     rightPrimary.reset()
     rightPrimary.moveTo(rStartX, terminalY - 1.dp.toPx())
-    rightPrimary.cubicTo(
-        rStartX + (rEndX - rStartX) * 0.30f,
-        terminalY + 2.dp.toPx(),
-        rStartX + (rEndX - rStartX) * 0.72f - swayX,
-        terminalY + 1.dp.toPx(),
-        rEndX,
-        carriageJunctionY
-    )
+    rightPrimary.cubicTo(rc1x, rc1y, rc2x, rc2y, rEndX, carriageJunctionY)
     drawPath(path = rightPrimary, color = insulatedWire, style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round))
 
     rightSecondary.reset()
@@ -687,12 +689,118 @@ private fun DrawScope.drawIntegratedElectricalWiring(
     )
     drawPath(path = rightSecondary, color = copperWire, style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round))
 
-    // Miniature brass terminal posts & live tungsten junction pulse dots
+    // Micro-jumper lead routed from carriage housing junction up to typebar fulcrum screw
+    fulcrumLead.reset()
+    fulcrumLead.moveTo(carriageX + 8.dp.toPx(), carriageY + 4.dp.toPx())
+    fulcrumLead.quadraticTo(
+        carriageX + 13.dp.toPx(),
+        carriageY - 1.dp.toPx(),
+        carriageX + 4.dp.toPx(),
+        carriageY - 5.dp.toPx()
+    )
+    drawPath(path = fulcrumLead, color = copperWire, style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round))
+
+    // Illuminated brass terminal posts & underside junction solder bead
     val nodeGlow = (0.35f + 0.55f * lightIntensity).coerceIn(0.25f, 0.95f)
-    listOf(Offset(lStartX, terminalY - 1.5.dp.toPx()), Offset(rStartX, terminalY - 1.5.dp.toPx())).forEach { lug ->
-        drawCircle(color = colors.railMetalHighlight, radius = 2.0.dp.toPx(), center = lug)
-        drawCircle(color = colors.capsuleAccent.copy(alpha = nodeGlow), radius = 0.9.dp.toPx(), center = lug)
+    listOf(
+        Offset(lStartX, terminalY - 1.5.dp.toPx()),
+        Offset(rStartX, terminalY - 1.5.dp.toPx()),
+        Offset(lEndX, carriageJunctionY),
+        Offset(rEndX, carriageJunctionY)
+    ).forEachIndexed { idx, lug ->
+        drawCircle(color = colors.railMetalHighlight, radius = 1.9.dp.toPx(), center = lug)
+        val dotColor = if (idx % 2 == 0) colors.capsuleAccent else cyanSpark
+        drawCircle(
+            color = dotColor.copy(alpha = (nodeGlow * 0.75f).coerceIn(0.2f, 0.85f)),
+            radius = 0.95.dp.toPx(),
+            center = lug
+        )
     }
+
+    // Travelling tiny electrical pulses along left & right wires + localized mechanical-joint micro-arcs
+    if (!reducedMotion && lightIntensity > 0.04f) {
+        val pulseT = (elapsedSeconds * 0.65f + strikerThrow * 0.25f) % 1.0f
+        val leftPulse = cubicBezierPoint(
+            p0x = lStartX, p0y = terminalY - 1.dp.toPx(),
+            c1x = lc1x, c1y = lc1y,
+            c2x = lc2x, c2y = lc2y,
+            p1x = lEndX, p1y = carriageJunctionY,
+            t = pulseT
+        )
+        drawCircle(
+            color = cyanSpark.copy(alpha = (0.55f * lightIntensity).coerceIn(0f, 0.75f)),
+            radius = 1.4.dp.toPx(),
+            center = leftPulse
+        )
+
+        val rightT = (pulseT + 0.45f) % 1.0f
+        val rightPulse = cubicBezierPoint(
+            p0x = rStartX, p0y = terminalY - 1.dp.toPx(),
+            c1x = rc1x, c1y = rc1y,
+            c2x = rc2x, c2y = rc2y,
+            p1x = rEndX, p1y = carriageJunctionY,
+            t = rightT
+        )
+        drawCircle(
+            color = colors.spotlightCore.copy(alpha = (0.55f * lightIntensity).coerceIn(0f, 0.75f)),
+            radius = 1.3.dp.toPx(),
+            center = rightPulse
+        )
+
+        // Brief intermittent localized cyan/amber micro-arc at fulcrum / bearing joint on active strike or fast travel
+        val strikeOrSlide = strikerThrow > 0.14f || abs(velocityX) > 420f
+        if (strikeOrSlide) {
+            val flicker = sin(elapsedSeconds * 57f)
+            if (flicker > -0.2f) {
+                val arcDir = if (flicker > 0.35f) 1f else -1f
+                val arcOrigin = Offset(carriageX + arcDir * 7.dp.toPx(), carriageY - 4.5.dp.toPx())
+                val arcTarget = Offset(carriageX + arcDir * 14.5.dp.toPx(), carriageY - 1.2.dp.toPx())
+                val mid1 = Offset(
+                    arcOrigin.x + (arcTarget.x - arcOrigin.x) * 0.38f,
+                    arcOrigin.y - 2.6.dp.toPx() * (0.4f + flicker)
+                )
+                val mid2 = Offset(
+                    arcOrigin.x + (arcTarget.x - arcOrigin.x) * 0.72f,
+                    arcTarget.y + 1.8.dp.toPx() * flicker
+                )
+                microArc.reset()
+                microArc.moveTo(arcOrigin.x, arcOrigin.y)
+                microArc.lineTo(mid1.x, mid1.y)
+                microArc.lineTo(mid2.x, mid2.y)
+                microArc.lineTo(arcTarget.x, arcTarget.y)
+
+                val arcColor = if (flicker > 0.25f) cyanSpark else colors.capsuleAccent
+                val arcAlpha = ((0.35f + strikerThrow * 0.55f) * lightIntensity).coerceIn(0f, 0.85f)
+                drawPath(
+                    path = microArc,
+                    color = arcColor.copy(alpha = arcAlpha),
+                    style = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawCircle(
+                    color = colors.spotlightCore.copy(alpha = arcAlpha * 0.85f),
+                    radius = 1.5.dp.toPx(),
+                    center = arcTarget
+                )
+            }
+        }
+    }
+}
+
+private fun cubicBezierPoint(
+    p0x: Float, p0y: Float,
+    c1x: Float, c1y: Float,
+    c2x: Float, c2y: Float,
+    p1x: Float, p1y: Float,
+    t: Float
+): Offset {
+    val u = 1f - t
+    val uu = u * u
+    val tt = t * t
+    val uuu = uu * u
+    val ttt = tt * t
+    val x = uuu * p0x + 3f * uu * t * c1x + 3f * u * tt * c2x + ttt * p1x
+    val y = uuu * p0y + 3f * uu * t * c1y + 3f * u * tt * c2y + ttt * p1y
+    return Offset(x, y)
 }
 
 private fun DrawScope.drawTypebarAndStriker(

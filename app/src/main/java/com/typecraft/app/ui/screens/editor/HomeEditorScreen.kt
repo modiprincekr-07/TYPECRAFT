@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -423,6 +422,7 @@ fun HomeEditorScreen(
     val isAnyFieldFocused = titleFocused || subtitleFocused || bodyFocused
     var lastTypingGeneration by remember { mutableIntStateOf(-1) }
     var lastEnterFeedGeneration by remember { mutableIntStateOf(-1) }
+    var lastPaperHeightPx by remember { mutableIntStateOf(0) }
 
     val scrollState = rememberScrollState()
     val paperTopCaretPadPx = with(density) { 26.dp.toPx() }
@@ -594,6 +594,9 @@ fun HomeEditorScreen(
         val caretTopInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.top)).y
         val caretBottomPosInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
 
+        val isImeOrLayoutResize = lastPaperHeightPx != 0 && paperSize.height != lastPaperHeightPx
+        lastPaperHeightPx = paperSize.height
+
         val cCoords = contentBoxCoords
         if (cCoords != null && cCoords.isAttached) {
             val caretInContent = cCoords.localPositionOf(fCoords, Offset(rect.left, rect.top))
@@ -631,7 +634,11 @@ fun HomeEditorScreen(
         )
 
         if (abs(rawScrollDelta) > 2f && targetScroll != scrollState.value) {
-            scrollState.animateScrollTo(targetScroll)
+            if (isImeOrLayoutResize) {
+                scrollState.scrollTo(targetScroll)
+            } else {
+                scrollState.animateScrollTo(targetScroll)
+            }
         }
     }
 
@@ -692,7 +699,6 @@ fun HomeEditorScreen(
                 }
             )
             .then(if (hostedInPager) Modifier else Modifier.safeDrawingPadding())
-            .imePadding()
     ) {
         val machineDeckHeight = TypewriterStudioCoordinates.computeMachineDeckHeight(maxHeight)
 

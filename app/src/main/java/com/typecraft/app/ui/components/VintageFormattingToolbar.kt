@@ -111,8 +111,8 @@ fun VintageFormattingToolbar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.backgroundSecondary.copy(alpha = 0.92f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .background(colors.backgroundSecondary.copy(alpha = 0.94f))
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             AnimatedVisibility(visible = showLinkComposer) {
