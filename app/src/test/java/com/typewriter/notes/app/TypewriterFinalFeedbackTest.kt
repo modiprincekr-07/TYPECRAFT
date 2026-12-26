@@ -4,6 +4,7 @@ import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.typewriter.notes.app.data.local.StudioPreferences
+import com.typewriter.notes.app.engine.editor.CaretTracker
 import com.typewriter.notes.app.engine.editor.InlineStyleType
 import com.typewriter.notes.app.engine.editor.RichDocumentData
 import com.typewriter.notes.app.engine.editor.RichTextController
@@ -11,6 +12,7 @@ import com.typewriter.notes.app.engine.editor.RichTextSerializer
 import com.typewriter.notes.app.engine.editor.TypewriterInputEvent
 import com.typewriter.notes.app.engine.physics.MechanicalPhysicsEngine
 import com.typewriter.notes.app.engine.physics.ParticleSystem
+import com.typewriter.notes.app.ui.components.TypewriterStudioCoordinates
 import kotlin.math.abs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -282,5 +284,61 @@ class TypewriterFinalFeedbackTest {
         val toggledSecond = RichTextController.toggleChecklistItemByIndex(doc, 1)
         assertNotNull(toggledSecond)
         assertEquals("☐ tel\n☑ haldi\n☑ sabji\n☐ msal", toggledSecond!!.text)
+    }
+
+    @Test
+    fun `distinctLettersActivateDifferentTypebarsAndCarriageShiftsHorizontallyAcrossLineAndReturnsOnEnter`() {
+        val dispatcher = StandardTestDispatcher()
+        val clock = ManualClock()
+        val scope = TestScope(dispatcher + clock)
+        val engine = MechanicalPhysicsEngine(scope = scope)
+
+        // Verify deterministic distinct typebar mapping across QWERTY left, center, right
+        val leftIdx = TypewriterStudioCoordinates.mapInputToTypebarIndex(TypewriterInputEvent.CHAR_INSERT, 'q')
+        val midIdx = TypewriterStudioCoordinates.mapInputToTypebarIndex(TypewriterInputEvent.CHAR_INSERT, 'g')
+        val rightIdx = TypewriterStudioCoordinates.mapInputToTypebarIndex(TypewriterInputEvent.CHAR_INSERT, 'p')
+        assertTrue("Expected distinct left ($leftIdx), mid ($midIdx), right ($rightIdx) arms",
+            leftIdx != midIdx && midIdx != rightIdx && leftIdx != rightIdx)
+
+        // Caret extraction suppresses IME composition and bulk paste
+        val prev = TextFieldValue("hi", TextRange(2))
+        assertEquals('!', CaretTracker.extractCommittedChar(prev, TextFieldValue("hi!", TextRange(3))))
+        assertEquals(null, CaretTracker.extractCommittedChar(prev, TextFieldValue("hi", TextRange(1), TextRange(0, 2))))
+        assertEquals(null, CaretTracker.extractCommittedChar(prev, TextFieldValue("hi pasted block", TextRange(15))))
+
+        // Horizontal carriage shift: starts positive (shifted right) at left margin, moves left (negative) across line
+        val paperW = 320f
+        engine.updateCaretTarget(targetX = 24f, targetY = 120f, paperWidthPx = paperW)
+        dispatcher.scheduler.runCurrent()
+        val startCarriageX = engine.carriageOffsetXProvider()
+        assertTrue("At left margin carriage should be shifted right (>0), was $startCarriageX", startCarriageX > 40f)
+
+        // Type 'q' and 'p' across the line
+        engine.triggerMechanicalInputEvent(TypewriterInputEvent.CHAR_INSERT, typedChar = 'q')
+        clock.step()
+        dispatcher.scheduler.runCurrent()
+        engine.stepFrame(clock.nanos, paperW, 500f)
+        assertTrue("Left key 'q' bar ($leftIdx) must be swinging", engine.typebarThrowAt(leftIdx) > 0.2f)
+
+        engine.triggerMechanicalInputEvent(TypewriterInputEvent.CHAR_INSERT, typedChar = 'p')
+        engine.updateCaretTarget(targetX = 290f, targetY = 120f, paperWidthPx = paperW)
+        repeat(40) {
+            clock.step()
+            dispatcher.scheduler.runCurrent()
+            engine.stepFrame(clock.nanos, paperW, 500f)
+        }
+        val endCarriageX = engine.carriageOffsetXProvider()
+        assertTrue("At right margin carriage must shift left (<0), was $endCarriageX", endCarriageX < -40f)
+        assertTrue(endCarriageX < startCarriageX - 80f)
+
+        // Enter slides platen + paper assembly back toward line start
+        engine.updateCaretTarget(targetX = 24f, targetY = 152f, isLineWrapOrReturn = true, paperWidthPx = paperW)
+        engine.triggerMechanicalInputEvent(TypewriterInputEvent.ENTER)
+        repeat(80) {
+            clock.step()
+            dispatcher.scheduler.runCurrent()
+            engine.stepFrame(clock.nanos, paperW, 500f)
+        }
+        assertEquals(startCarriageX, engine.carriageOffsetXProvider(), 2.5f)
     }
 }

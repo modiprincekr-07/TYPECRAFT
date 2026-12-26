@@ -131,6 +131,13 @@ object SpringProfiles {
         visibilityThreshold = PIXEL_VISIBILITY_THRESHOLD
     )
 
+    // Smooth platen + paper rod horizontal slide back to line-start with slight end-stop inertia
+    val CarriageReturnShift = SpringSpec(
+        dampingRatio = 0.76f,
+        stiffness = 440f,
+        visibilityThreshold = PIXEL_VISIBILITY_THRESHOLD
+    )
+
     val PaperFeedGlide = SpringSpec(
         dampingRatio = PAPER_FEED_DAMPING,
         stiffness = PAPER_FEED_STIFFNESS,

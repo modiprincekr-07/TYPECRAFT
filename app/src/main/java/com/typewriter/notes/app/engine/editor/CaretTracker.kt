@@ -112,6 +112,38 @@ object CaretTracker {
     }
 
     /**
+     * Extracts the committed character for single-keystroke events so individual radial typebars
+     * map deterministically to the typed character, returning null for bulk pastes or unchanged text.
+     */
+    fun extractCommittedChar(
+        previous: TextFieldValue,
+        incoming: TextFieldValue
+    ): Char? {
+        val oldText = previous.text
+        val newText = incoming.text
+        if (oldText == newText) return null
+
+        var prefix = 0
+        val minLen = minOf(oldText.length, newText.length)
+        while (prefix < minLen && oldText[prefix] == newText[prefix]) {
+            prefix++
+        }
+
+        var suffix = 0
+        val remaining = minLen - prefix
+        while (suffix < remaining &&
+            oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+        ) {
+            suffix++
+        }
+
+        val insertedEnd = (newText.length - suffix).coerceAtLeast(prefix)
+        val insertedSlice = newText.substring(prefix, insertedEnd)
+        if (insertedSlice.length !in 1..2) return null
+        return insertedSlice.lastOrNull()
+    }
+
+    /**
      * Classifies a [TextFieldValue] transition and line movement into physical typewriter events.
      */
     fun classifyTransition(

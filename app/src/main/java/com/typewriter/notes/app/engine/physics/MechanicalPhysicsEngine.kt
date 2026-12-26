@@ -18,8 +18,10 @@ import com.typewriter.notes.app.engine.editor.TypewriterInputEvent
 import com.typewriter.notes.app.engine.haptics.TypewriterHapticEngine
 import com.typewriter.notes.app.engine.haptics.TypewriterHapticEvent
 import com.typewriter.notes.app.engine.haptics.rememberTypewriterHapticEngine
+import com.typewriter.notes.app.ui.components.TypewriterStudioCoordinates
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -58,6 +60,7 @@ class MechanicalPhysicsEngine(
     private val paperFeedOffsetYAnim = Animatable(0f)
     private val platenFeedAngleRadAnim = Animatable(0f)
     private val paperGravityDroopAnim = Animatable(0f)
+    private val carriageShiftXAnim = Animatable(0f)
 
     // Ink stamp impression flash + 3-color Carriage RGB LEDs
     private val stampFlashAnim = Animatable(0f)
@@ -94,6 +97,18 @@ class MechanicalPhysicsEngine(
     private var prevVelocityX = 0f
     private var lastBloomTarget = 1f
     private var platenTargetAngleRad = 0f
+    private var lastPaperWidthPx = 0f
+
+    @Volatile
+    private var activeTypebarIndex = TypewriterStudioCoordinates.TYPEBAR_COUNT / 2
+
+    // Concurrent multi-arm swing pool so rapid distinct keystrokes animate independent typebar arms
+    private val swingSlotActive = BooleanArray(MAX_CONCURRENT_SWINGS)
+    private val swingSlotBarIdx = IntArray(MAX_CONCURRENT_SWINGS)
+    private val swingSlotElapsed = FloatArray(MAX_CONCURRENT_SWINGS)
+    private val swingSlotPeak = FloatArray(MAX_CONCURRENT_SWINGS)
+    private val swingSlotThrow = FloatArray(MAX_CONCURRENT_SWINGS)
+    private var swingSlotCursor = 0
 
     @Volatile
     private var caretBlinkAlpha = 1f
@@ -111,6 +126,7 @@ class MechanicalPhysicsEngine(
     private var paperFeedJob: Job? = null
     private var platenAngleJob: Job? = null
     private var paperDroopJob: Job? = null
+    private var carriageShiftJob: Job? = null
     private var stampFlashJob: Job? = null
     private var blueLedJob: Job? = null
     private var redLedJob: Job? = null
@@ -153,6 +169,23 @@ class MechanicalPhysicsEngine(
     val paperFeedOffsetYProvider: () -> Float = { paperFeedOffsetYAnim.value }
     val platenRollerAngleRadProvider: () -> Float = { platenFeedAngleRadAnim.value }
     val paperGravityDroopProvider: () -> Float = { paperGravityDroopAnim.value }
+    val carriageOffsetXProvider: () -> Float = { carriageShiftXAnim.value }
+    val activeTypebarIndexProvider: () -> Int = { activeTypebarIndex }
+
+    fun typebarThrowAt(index: Int): Float {
+        var maxThrow = if (index == activeTypebarIndex) {
+            strikerThrowAnim.value.coerceIn(0f, 1.15f)
+        } else {
+            0f
+        }
+        for (slot in 0 until MAX_CONCURRENT_SWINGS) {
+            if (swingSlotActive[slot] && swingSlotBarIdx[slot] == index) {
+                val t = swingSlotThrow[slot]
+                if (t > maxThrow) maxThrow = t
+            }
+        }
+        return maxThrow.coerceIn(0f, 1.15f)
+    }
 
     val stampFlashProvider: () -> Float = { stampFlashAnim.value.coerceIn(0f, 1f) }
     val blueLedProvider: () -> Float = { blueLedAnim.value.coerceIn(0f, 1f) }
@@ -196,8 +229,18 @@ class MechanicalPhysicsEngine(
     fun updateCaretTarget(
         targetX: Float,
         targetY: Float,
-        isLineWrapOrReturn: Boolean = false
+        isLineWrapOrReturn: Boolean = false,
+        paperWidthPx: Float = lastPaperWidthPx
     ) {
+        if (paperWidthPx > 10f) {
+            lastPaperWidthPx = paperWidthPx
+        }
+        val effectivePaperW = if (paperWidthPx > 10f) paperWidthPx else lastPaperWidthPx
+        val targetCarriageShiftX = TypewriterStudioCoordinates.computeCarriageOffsetX(
+            caretXInPaper = targetX,
+            paperWidthPx = effectivePaperW
+        )
+
         if (!hasInitialAnchor) {
             hasInitialAnchor = true
             lastTargetX = targetX
@@ -207,10 +250,14 @@ class MechanicalPhysicsEngine(
             caretYJob?.cancel()
             spotXJob?.cancel()
             spotYJob?.cancel()
+            carriageShiftJob?.cancel()
             caretXJob = scope.launch { capsuleXAnim.snapTo(targetX) }
             caretYJob = scope.launch { capsuleYAnim.snapTo(targetY) }
             spotXJob = scope.launch { spotlightXAnim.snapTo(targetX) }
             spotYJob = scope.launch { spotlightYAnim.snapTo(targetY) }
+            if (effectivePaperW > 10f) {
+                carriageShiftJob = scope.launch { carriageShiftXAnim.snapTo(targetCarriageShiftX) }
+            }
             return
         }
 
@@ -219,7 +266,18 @@ class MechanicalPhysicsEngine(
         lastTargetX = targetX
         lastTargetY = targetY
 
-        if (abs(dx) < 0.05f && abs(dy) < 0.05f && !isLineWrapOrReturn) return
+        if (abs(dx) < 0.05f && abs(dy) < 0.05f && !isLineWrapOrReturn) {
+            if (effectivePaperW > 10f && abs(carriageShiftXAnim.targetValue - targetCarriageShiftX) > 0.5f) {
+                carriageShiftJob?.cancel()
+                carriageShiftJob = scope.launch {
+                    carriageShiftXAnim.animateTo(
+                        targetValue = targetCarriageShiftX,
+                        animationSpec = if (reducedMotion) SpringProfiles.ReducedMotionTrack else SpringProfiles.EscapementX
+                    )
+                }
+            }
+            return
+        }
 
         val regime = SpringProfiles.classifyMotionRegime(
             dx = targetX - capsuleXAnim.value,
@@ -280,6 +338,28 @@ class MechanicalPhysicsEngine(
                 initialVelocity = kickVelocityX
             )
         }
+        if (effectivePaperW > 10f) {
+            val shiftSpring = when {
+                isReduced -> SpringProfiles.ReducedMotionTrack
+                regime == CarriageMotionRegime.CARRIAGE_RETURN -> SpringProfiles.CarriageReturnShift
+                else -> springX
+            }
+            val shiftKickVel = if (isReduced) {
+                carriageShiftXAnim.velocity
+            } else if (regime == CarriageMotionRegime.CARRIAGE_RETURN && targetCarriageShiftX > carriageShiftXAnim.value + 8f) {
+                ((targetCarriageShiftX - carriageShiftXAnim.value) * 3.4f).coerceIn(480f, 3200f)
+            } else {
+                -kickVelocityX * TypewriterStudioCoordinates.CARRIAGE_SHIFT_GAIN
+            }
+            carriageShiftJob?.cancel()
+            carriageShiftJob = scope.launch {
+                carriageShiftXAnim.animateTo(
+                    targetValue = targetCarriageShiftX,
+                    animationSpec = shiftSpring,
+                    initialVelocity = shiftKickVel
+                )
+            }
+        }
         caretYJob?.cancel()
         caretYJob = scope.launch {
             capsuleYAnim.animateTo(
@@ -333,16 +413,22 @@ class MechanicalPhysicsEngine(
 
     /**
      * Synchronizes committed input events with differentiated mechanical sequences
-     * (char insert, spacebar, reverse backspace, newline bell + paper feed, selection swap, or paste).
+     * (char insert, spacebar, reverse backspace, newline bell + paper feed, selection swap, or paste)
+     * and dispatches deterministic radial typebar hammer swings.
      */
     fun triggerMechanicalInputEvent(
         event: TypewriterInputEvent,
-        triggerHaptic: Boolean = true
+        triggerHaptic: Boolean = true,
+        typedChar: Char? = null
     ) {
         when (event) {
             TypewriterInputEvent.NONE -> return
             TypewriterInputEvent.CHAR_INSERT -> {
                 flashBlueLed()
+                enqueueTypebarSwing(
+                    TypewriterStudioCoordinates.mapInputToTypebarIndex(event, typedChar),
+                    peakThrow = 1.0f
+                )
                 triggerKeystrokeRecoilInternal(
                     isDelete = false,
                     impulseScale = 1.0f,
@@ -353,6 +439,10 @@ class MechanicalPhysicsEngine(
             }
             TypewriterInputEvent.SELECTION_REPLACEMENT -> {
                 flashBlueLed()
+                enqueueTypebarSwing(
+                    TypewriterStudioCoordinates.mapInputToTypebarIndex(event, typedChar),
+                    peakThrow = 0.85f
+                )
                 triggerKeystrokeRecoilInternal(
                     isDelete = false,
                     impulseScale = 0.72f,
@@ -363,6 +453,10 @@ class MechanicalPhysicsEngine(
             }
             TypewriterInputEvent.SPACE -> {
                 flashBlueLed()
+                enqueueTypebarSwing(
+                    TypewriterStudioCoordinates.mapInputToTypebarIndex(event, typedChar),
+                    peakThrow = 0.62f
+                )
                 triggerKeystrokeRecoilInternal(
                     isDelete = false,
                     impulseScale = 0.58f,
@@ -373,6 +467,10 @@ class MechanicalPhysicsEngine(
             }
             TypewriterInputEvent.BACKSPACE -> {
                 flashRedLed()
+                enqueueTypebarSwing(
+                    TypewriterStudioCoordinates.mapInputToTypebarIndex(event, typedChar),
+                    peakThrow = 0.72f
+                )
                 triggerKeystrokeRecoilInternal(
                     isDelete = true,
                     impulseScale = 0.85f,
@@ -408,6 +506,19 @@ class MechanicalPhysicsEngine(
                 }
             }
         }
+    }
+
+    private fun enqueueTypebarSwing(barIdx: Int, peakThrow: Float) {
+        val safeIdx = barIdx.coerceIn(0, TypewriterStudioCoordinates.TYPEBAR_COUNT - 1)
+        activeTypebarIndex = safeIdx
+        if (reducedMotion) return
+        val slot = swingSlotCursor
+        swingSlotCursor = (swingSlotCursor + 1) % MAX_CONCURRENT_SWINGS
+        swingSlotActive[slot] = true
+        swingSlotBarIdx[slot] = safeIdx
+        swingSlotElapsed[slot] = 0f
+        swingSlotPeak[slot] = peakThrow.coerceIn(0.4f, 1.05f)
+        swingSlotThrow[slot] = 0.24f * swingSlotPeak[slot]
     }
 
     private fun flashBlueLed() {
@@ -676,6 +787,8 @@ class MechanicalPhysicsEngine(
         latestDtSeconds = dt
         caretIdleSeconds += dt
 
+        stepTypebarSwingSlots(dt)
+
         caretBlinkAlpha = if (caretIdleSeconds < 0.65f) {
             1.0f
         } else {
@@ -856,6 +969,47 @@ class MechanicalPhysicsEngine(
             isDarkTheme = isDarkTheme,
             reducedMotion = reducedMotion
         )
+    }
+
+    private fun stepTypebarSwingSlots(dt: Float) {
+        if (reducedMotion) {
+            for (slot in 0 until MAX_CONCURRENT_SWINGS) {
+                swingSlotActive[slot] = false
+                swingSlotThrow[slot] = 0f
+            }
+            return
+        }
+        for (slot in 0 until MAX_CONCURRENT_SWINGS) {
+            if (!swingSlotActive[slot]) continue
+            val t = swingSlotElapsed[slot] + dt
+            swingSlotElapsed[slot] = t
+            val peak = swingSlotPeak[slot]
+            when {
+                t < SWING_ATTACK_SEC -> {
+                    val p = (t / SWING_ATTACK_SEC).coerceIn(0f, 1f)
+                    val eased = 1f - (1f - p).pow(2)
+                    swingSlotThrow[slot] = peak * (0.24f + 0.76f * eased)
+                }
+                t < SWING_HOLD_END_SEC -> {
+                    swingSlotThrow[slot] = peak
+                }
+                t < SWING_RETURN_END_SEC -> {
+                    val p = ((t - SWING_HOLD_END_SEC) / (SWING_RETURN_END_SEC - SWING_HOLD_END_SEC)).coerceIn(0f, 1f)
+                    swingSlotThrow[slot] = peak * (1f - p).pow(2)
+                }
+                else -> {
+                    swingSlotActive[slot] = false
+                    swingSlotThrow[slot] = 0f
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_CONCURRENT_SWINGS = 4
+        private const val SWING_ATTACK_SEC = 0.045f
+        private const val SWING_HOLD_END_SEC = 0.068f
+        private const val SWING_RETURN_END_SEC = 0.175f
     }
 }
 

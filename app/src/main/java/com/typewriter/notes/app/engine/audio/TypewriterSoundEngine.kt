@@ -10,29 +10,30 @@ import com.typewriter.notes.app.engine.editor.TypewriterInputEvent
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.tanh
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 enum class TypewriterSoundType(val fileName: String, val durationMs: Int) {
-    KEY_CLICK("key_click_v2.wav", 48),
-    SPACEBAR("spacebar_v2.wav", 62),
-    CARRIAGE_STEP("carriage_step_v2.wav", 26),
-    BACKSPACE("backspace_v2.wav", 44),
-    NEWLINE_BELL("newline_bell_v2.wav", 220),
-    CARRIAGE_RETURN("carriage_return_v2.wav", 125),
-    PAPER_FEED("paper_feed_v2.wav", 74),
-    SAVE_TICK("save_tick_v2.wav", 28)
+    KEY_CLICK("key_click_v3.wav", 54),
+    SPACEBAR("spacebar_v3.wav", 68),
+    CARRIAGE_STEP("carriage_step_v3.wav", 28),
+    BACKSPACE("backspace_v3.wav", 46),
+    NEWLINE_BELL("newline_bell_v3.wav", 280),
+    CARRIAGE_RETURN("carriage_return_v3.wav", 155),
+    PAPER_FEED("paper_feed_v3.wav", 78),
+    SAVE_TICK("save_tick_v3.wav", 30)
 }
 
 /**
  * Pure-Kotlin 16-bit 44.1kHz mono PCM WAV synthesizer generating authentic damped mechanical
- * typewriter acoustics without external assets or arcade tones.
+ * typewriter acoustics (filtered noise bursts, metallic hammer pings, woody chassis thuds,
+ * and dual-harmonic brass carriage-return bell) without external assets or digital blips.
  */
 object WavSampleSynthesizer {
     const val SAMPLE_RATE_HZ = 44_100
@@ -43,82 +44,154 @@ object WavSampleSynthesizer {
         val pcm = ShortArray(sampleCount)
         var rngState = (type.ordinal + 1) * 0x45D9F3B
 
-        fun nextNoise(): Double {
+        // Paul Kellet 3-pole pink noise filter state for warm woody/mechanical body
+        var b0 = 0.0
+        var b1 = 0.0
+        var b2 = 0.0
+        // Simple 1-pole high-pass memory for crisp broadband click transients
+        var prevWhite = 0.0
+        var hpState = 0.0
+
+        fun nextWhite(): Double {
             rngState = rngState xor (rngState shl 13)
             rngState = rngState xor (rngState ushr 17)
             rngState = rngState xor (rngState shl 5)
             return ((rngState and 0x7FFFFFFF).toDouble() / 0x7FFFFFFF.toDouble()) * 2.0 - 1.0
         }
 
+        fun nextPink(white: Double): Double {
+            b0 = 0.99765 * b0 + white * 0.0990460
+            b1 = 0.96300 * b1 + white * 0.2965164
+            b2 = 0.57000 * b2 + white * 1.0526913
+            return ((b0 + b1 + b2 + white * 0.1848) * 0.24).coerceIn(-1.0, 1.0)
+        }
+
+        fun nextCrispNoise(white: Double): Double {
+            hpState = 0.72 * (hpState + white - prevWhite)
+            prevWhite = white
+            return hpState.coerceIn(-1.0, 1.0)
+        }
+
         for (i in 0 until sampleCount) {
             val t = i.toDouble() / SAMPLE_RATE_HZ.toDouble()
-            val sample = when (type) {
+            val white = nextWhite()
+            val pink = nextPink(white)
+            val crisp = nextCrispNoise(white)
+
+            val rawSample = when (type) {
                 TypewriterSoundType.KEY_CLICK -> {
-                    // Punchy retro typewriter key-arm clack: crisp strike crack + cast chassis resonance
-                    val strikerSnap = nextNoise() * exp(-t * 280.0) * 0.86
-                    val chassisBody = sin(TWO_PI * 195.0 * t) * exp(-t * 95.0) * 0.56
-                    val metalClick = sin(TWO_PI * 1560.0 * t) * exp(-t * 180.0) * 0.44
-                    val paperThud = sin(TWO_PI * 88.0 * t) * exp(-t * 72.0) * 0.36
-                    (strikerSnap + chassisBody + metalClick + paperThud) * 0.86
-                }
-                TypewriterSoundType.SPACEBAR -> {
-                    // Heavy mechanical spacebar lever thump + muted frame rattle
-                    val barThud = sin(TWO_PI * 112.0 * t) * exp(-t * 68.0) * 0.72
-                    val mutedClack = nextNoise() * exp(-t * 210.0) * 0.48
-                    val frameRes = sin(TWO_PI * 265.0 * t) * exp(-t * 95.0) * 0.36
-                    (barThud + mutedClack + frameRes) * 0.84
-                }
-                TypewriterSoundType.CARRIAGE_STEP -> {
-                    val pawlClick = sin(TWO_PI * 2250.0 * t) * exp(-t * 290.0) * 0.50 +
-                        nextNoise() * exp(-t * 360.0) * 0.42
-                    val bodyTap = sin(TWO_PI * 340.0 * t) * exp(-t * 170.0) * 0.28
-                    (pawlClick + bodyTap) * 0.70
-                }
-                TypewriterSoundType.BACKSPACE -> {
-                    // Crisp double-tooth reverse escapement pawl ratchet
-                    val t2 = (t - 0.012).coerceAtLeast(0.0)
-                    val secondClick = if (t >= 0.012) {
-                        (sin(TWO_PI * 1940.0 * t2) * exp(-t2 * 220.0) * 0.58 +
-                            nextNoise() * exp(-t2 * 320.0) * 0.40)
+                    // Stage 1 (t=0): Finger keycap + linkage release snap
+                    val keyCapBurst = (crisp * 0.65 + pink * 0.35) * exp(-t * 520.0) * 0.52
+                    val linkageThump = sin(TWO_PI * 185.0 * t) * exp(-t * 190.0) * 0.26
+
+                    // Stage 2 (t=4.8ms): Typebar hammer stamping ribbon/platen + cast-iron chassis thud
+                    val tHit = t - 0.0048
+                    val hammerImpact = if (tHit >= 0.0) {
+                        val transientNoise = (crisp * 0.55 + pink * 0.45) * exp(-tHit * 440.0) * 0.92
+                        // 2.2-3.8 kHz metallic hammer ping cluster (very short decay -> crisp clack, zero sine beep)
+                        val metalPing = (
+                            sin(TWO_PI * 2420.0 * tHit) * exp(-tHit * 360.0) * 0.28 +
+                                sin(TWO_PI * 3180.0 * tHit) * exp(-tHit * 430.0) * 0.24 +
+                                sin(TWO_PI * 3740.0 * tHit) * exp(-tHit * 510.0) * 0.18
+                            )
+                        // 140-220 Hz woody/iron chassis thud
+                        val chassisThud = (
+                            sin(TWO_PI * 156.0 * tHit) * exp(-tHit * 135.0) * 0.36 +
+                                sin(TWO_PI * 212.0 * tHit) * exp(-tHit * 165.0) * 0.22
+                            )
+                        transientNoise + metalPing + chassisThud
                     } else {
                         0.0
                     }
-                    val firstClick = sin(TWO_PI * 1180.0 * t) * exp(-t * 210.0) * 0.56 +
-                        nextNoise() * exp(-t * 290.0) * 0.44
-                    (firstClick + secondClick) * 0.82
+                    tanh((keyCapBurst + linkageThump + hammerImpact) * 1.35) * 0.92
+                }
+                TypewriterSoundType.SPACEBAR -> {
+                    // Heavier, deeper resonant spacebar clunk + escapement bar thump
+                    val barClunk = (pink * 0.72 + crisp * 0.28) * exp(-t * 235.0) * 0.78
+                    val heavyThud = (
+                        sin(TWO_PI * 114.0 * t) * exp(-t * 88.0) * 0.48 +
+                            sin(TWO_PI * 168.0 * t) * exp(-t * 118.0) * 0.30
+                        )
+                    val tLatch = t - 0.006
+                    val latchClick = if (tLatch >= 0.0) {
+                        (pink * 0.55 + crisp * 0.45) * exp(-tLatch * 380.0) * 0.42 +
+                            sin(TWO_PI * 2280.0 * tLatch) * exp(-tLatch * 390.0) * 0.16
+                    } else {
+                        0.0
+                    }
+                    tanh((barClunk + heavyThud + latchClick) * 1.32) * 0.92
+                }
+                TypewriterSoundType.CARRIAGE_STEP -> {
+                    val pawlSnap = (crisp * 0.68 + pink * 0.32) * exp(-t * 460.0) * 0.62
+                    val pawlPing = sin(TWO_PI * 2650.0 * t) * exp(-t * 420.0) * 0.22
+                    val bodyTap = sin(TWO_PI * 215.0 * t) * exp(-t * 220.0) * 0.20
+                    tanh((pawlSnap + pawlPing + bodyTap) * 1.2) * 0.76
+                }
+                TypewriterSoundType.BACKSPACE -> {
+                    // Dry mechanical reverse-escapement double click
+                    val click1 = (crisp * 0.70 + pink * 0.30) * exp(-t * 490.0) * 0.74 +
+                        sin(TWO_PI * 2740.0 * t) * exp(-t * 410.0) * 0.22 +
+                        sin(TWO_PI * 192.0 * t) * exp(-t * 210.0) * 0.24
+                    val t2 = t - 0.013
+                    val click2 = if (t2 >= 0.0) {
+                        (crisp * 0.60 + pink * 0.40) * exp(-t2 * 440.0) * 0.52 +
+                            sin(TWO_PI * 3340.0 * t2) * exp(-t2 * 450.0) * 0.18
+                    } else {
+                        0.0
+                    }
+                    tanh((click1 + click2) * 1.28) * 0.88
                 }
                 TypewriterSoundType.NEWLINE_BELL -> {
-                    // Bright metallic vintage brass carriage-return DING!
-                    val bellAttack = nextNoise() * exp(-t * 360.0) * 0.24
-                    val fundamental = sin(TWO_PI * 2040.0 * t) * exp(-t * 13.5) * 0.58
-                    val partial1 = sin(TWO_PI * 3460.0 * t) * exp(-t * 19.0) * 0.30
-                    val partial2 = sin(TWO_PI * 4920.0 * t) * exp(-t * 28.0) * 0.16
-                    val fadeOut = (1.0 - (i.toDouble() / sampleCount.toDouble())).coerceIn(0.0, 1.0)
-                    (bellAttack + fundamental + partial1 + partial2) * fadeOut * 0.86
+                    // Crisp metallic brass typewriter Enter DING! (striker ping + dual harmonic resonance)
+                    val strikerClick = crisp * exp(-t * 580.0) * 0.30 +
+                        sin(TWO_PI * 4850.0 * t) * exp(-t * 320.0) * 0.22
+                    val fundamental = sin(TWO_PI * 2140.0 * t) * exp(-t * 11.2) * 0.54
+                    val harmonic2 = sin(TWO_PI * 4280.0 * t) * exp(-t * 16.5) * 0.28
+                    val shimmer = sin(TWO_PI * 5720.0 * t) * exp(-t * 24.0) * 0.12
+                    val subWarmth = sin(TWO_PI * 1070.0 * t) * exp(-t * 18.0) * 0.12
+                    val fadeWindow = (1.0 - (i.toDouble() / sampleCount.toDouble())).let {
+                        if (it < 0.10) it / 0.10 else 1.0
+                    }
+                    (strikerClick + fundamental + harmonic2 + shimmer + subWarmth) * fadeWindow * 0.90
                 }
                 TypewriterSoundType.CARRIAGE_RETURN -> {
-                    // Subtle mechanical ratchet roll along guide rail
-                    val toothFreq = 62.0
-                    val pulse = (0.5 + 0.5 * cos(TWO_PI * toothFreq * t)).let { it * it * it * it }
-                    val env = exp(-t * 18.0) * (1.0 - exp(-t * 140.0))
-                    val rattle = (nextNoise() * 0.55 + sin(TWO_PI * 520.0 * t) * 0.45) * pulse * env
-                    rattle * 0.52
+                    // Crisp mechanical ratchet zip slide + solid end-stop clunk
+                    val toothFreq = 92.0 - 34.0 * (t / 0.155)
+                    val toothPulse = (0.5 + 0.5 * cos(TWO_PI * toothFreq * t)).let { it * it * it * it * it * it }
+                    val slideEnv = exp(-t * 15.0) * (1.0 - exp(-t * 190.0))
+                    val ratchetZip = ((crisp * 0.58 + pink * 0.42) + sin(TWO_PI * 2380.0 * t) * 0.18) *
+                        toothPulse * slideEnv * 0.72
+                    val tStop = t - 0.115
+                    val endStopClunk = if (tStop >= 0.0) {
+                        pink * exp(-tStop * 170.0) * 0.44 +
+                            sin(TWO_PI * 164.0 * tStop) * exp(-tStop * 140.0) * 0.34
+                    } else {
+                        0.0
+                    }
+                    tanh((ratchetZip + endStopClunk) * 1.25) * 0.78
                 }
                 TypewriterSoundType.PAPER_FEED -> {
-                    // Dry roller grip swish + gentle indexing detent
-                    val rollerSwish = nextNoise() * (1.0 - exp(-t * 90.0)) * exp(-t * 26.0) * 0.42
-                    val notchBump = sin(TWO_PI * 190.0 * t) * exp(-t * 110.0) * 0.30 +
-                        sin(TWO_PI * 760.0 * t) * exp(-t * 220.0) * 0.16
-                    (rollerSwish + notchBump) * 0.58
+                    // Dry roller detent notch + paper friction rustle
+                    val swish = pink * (1.0 - exp(-t * 140.0)) * exp(-t * 32.0) * 0.48
+                    val notch1 = (crisp * 0.65 + pink * 0.35) * exp(-t * 420.0) * 0.36 +
+                        sin(TWO_PI * 182.0 * t) * exp(-t * 160.0) * 0.22
+                    val tNotch2 = t - 0.026
+                    val notch2 = if (tNotch2 >= 0.0) {
+                        (crisp * 0.60 + pink * 0.40) * exp(-tNotch2 * 400.0) * 0.32
+                    } else {
+                        0.0
+                    }
+                    tanh((swish + notch1 + notch2) * 1.2) * 0.74
                 }
                 TypewriterSoundType.SAVE_TICK -> {
-                    val tick = sin(TWO_PI * 980.0 * t) * exp(-t * 280.0) * 0.35 +
-                        sin(TWO_PI * 420.0 * t) * exp(-t * 180.0) * 0.22
-                    tick * 0.45
+                    val tick = (crisp * 0.7 + pink * 0.3) * exp(-t * 410.0) * 0.42 +
+                        sin(TWO_PI * 1650.0 * t) * exp(-t * 350.0) * 0.20
+                    tick * 0.62
                 }
             }
 
-            val clamped = (sample * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            val clamped = (rawSample * Short.MAX_VALUE).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
             pcm[i] = clamped.toShort()
         }
 
@@ -234,6 +307,10 @@ class TypewriterSoundEngine(
 
         scope.launch(Dispatchers.IO) {
             val dir = File(appContext.cacheDir, "typewriter_sounds").apply { mkdirs() }
+            val expectedNames = TypewriterSoundType.entries.map { it.fileName }.toSet()
+            dir.listFiles()?.forEach { stale ->
+                if (stale.name !in expectedNames) stale.delete()
+            }
             for (type in TypewriterSoundType.entries) {
                 val file = File(dir, type.fileName)
                 if (!file.exists() || file.length() < 44L) {

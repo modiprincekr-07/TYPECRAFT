@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -453,7 +454,8 @@ fun HomeEditorScreen(
         val inputEvent = CaretTracker.classifyInputEvent(previousValue, newValue)
         if (inputEvent != TypewriterInputEvent.NONE) {
             val prevSnapshot = captureSnapshot()
-            physicsEngine.triggerMechanicalInputEvent(inputEvent)
+            val typedChar = CaretTracker.extractCommittedChar(previousValue, newValue)
+            physicsEngine.triggerMechanicalInputEvent(inputEvent, typedChar = typedChar)
             TypewriterSoundInputClassifier.classifyCommittedEdit(previousValue, newValue)?.let { sound ->
                 soundEngine?.playKeystroke(sound)
             }
@@ -506,7 +508,8 @@ fun HomeEditorScreen(
             } else {
                 inputEvent
             }
-            physicsEngine.triggerMechanicalInputEvent(effectiveEvent)
+            val typedChar = CaretTracker.extractCommittedChar(bodyValue, incomingValue)
+            physicsEngine.triggerMechanicalInputEvent(effectiveEvent, typedChar = typedChar)
             soundType?.let { soundEngine?.playKeystroke(it) }
             if (effectiveEvent == TypewriterInputEvent.ENTER) {
                 lastEnterFeedGeneration = editGeneration + 1
@@ -630,7 +633,8 @@ fun HomeEditorScreen(
         physicsEngine.updateCaretTarget(
             targetX = targetX,
             targetY = targetLineY,
-            isLineWrapOrReturn = wrappedOrReturned
+            isLineWrapOrReturn = wrappedOrReturned,
+            paperWidthPx = paperSize.width.toFloat()
         )
 
         if (abs(rawScrollDelta) > 2f && targetScroll != scrollState.value) {
@@ -660,7 +664,12 @@ fun HomeEditorScreen(
         val minLineY = with(density) { 18.dp.toPx() }
         val maxLineY = (paperSize.height - with(density) { 18.dp.toPx() }).coerceAtLeast(minLineY)
         val targetLineY = (caretBottomPosInPaper.y - rect.height * 0.45f).coerceIn(minLineY, maxLineY)
-        physicsEngine.updateCaretTarget(targetX = targetX, targetY = targetLineY, isLineWrapOrReturn = false)
+        physicsEngine.updateCaretTarget(
+            targetX = targetX,
+            targetY = targetLineY,
+            isLineWrapOrReturn = false,
+            paperWidthPx = paperSize.width.toFloat()
+        )
     }
 
     LaunchedEffect(activeValue.selection) {
@@ -849,14 +858,16 @@ fun HomeEditorScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .clipToBounds()
                     .padding(top = 4.dp),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 val maxStageHeightDp = maxHeight.coerceAtLeast(136.dp)
-                val minEmergingHeightDp = 148.dp.coerceAtMost(maxStageHeightDp)
+                val paperMaxCapDp = (maxStageHeightDp - 12.dp).coerceAtLeast(124.dp)
+                val minEmergingHeightDp = 148.dp.coerceAtMost(paperMaxCapDp)
                 val contentHeightDp = with(density) { paperContentHeightPx.toDp() }
                 val desiredPaperHeightDp = if (paperContentHeightPx > 0) {
-                    (contentHeightDp + 14.dp).coerceIn(minEmergingHeightDp, maxStageHeightDp)
+                    (contentHeightDp + 14.dp).coerceIn(minEmergingHeightDp, paperMaxCapDp)
                 } else {
                     minEmergingHeightDp
                 }
@@ -869,17 +880,17 @@ fun HomeEditorScreen(
                     label = "emergingPaperHeight"
                 )
                 val maxStageHeightPx = with(density) { maxStageHeightDp.toPx() }.coerceAtLeast(1f)
-                val overhangFraction = (
-                    (paperSize.height.toFloat() - maxStageHeightPx * 0.62f) /
-                        (maxStageHeightPx * 0.38f).coerceAtLeast(1f)
-                    ).coerceIn(0f, 1f)
+                val heightRatio = (paperSize.height.toFloat() / maxStageHeightPx).coerceIn(0f, 1f)
+                val scrollBoost = (scrollState.value.toFloat() / 120f).coerceIn(0f, 0.35f)
+                val overhangFraction = (((heightRatio + scrollBoost) - 0.58f) / 0.32f).coerceIn(0f, 1f)
 
                 PhysicalPaperSheet(
+                    carriageOffsetXProvider = physicsEngine.carriageOffsetXProvider,
                     paperFeedOffsetProvider = physicsEngine.paperFeedOffsetYProvider,
                     paperGravityDroopProvider = physicsEngine.paperGravityDroopProvider,
                     topOverhangFractionProvider = { overhangFraction },
                     hasTopScrollSegmentProvider = {
-                        scrollState.value > 8 || overhangFraction > 0.25f || bodyDoc.text.count { it == '\n' } >= 2
+                        scrollState.value > 8 || overhangFraction > 0.15f || bodyDoc.text.count { it == '\n' } >= 2
                     },
                     modifier = Modifier
                         .fillMaxWidth(TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION)
