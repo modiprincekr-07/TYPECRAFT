@@ -22,9 +22,11 @@ import kotlinx.coroutines.launch
 enum class TypewriterSoundType(val fileName: String, val durationMs: Int) {
     KEY_CLICK("key_click_v1.wav", 42),
     SPACEBAR("spacebar_v1.wav", 52),
+    CARRIAGE_STEP("carriage_step_v1.wav", 24),
     BACKSPACE("backspace_v1.wav", 38),
     NEWLINE_BELL("newline_bell_v1.wav", 190),
     CARRIAGE_RETURN("carriage_return_v1.wav", 115),
+    PAPER_FEED("paper_feed_v1.wav", 68),
     SAVE_TICK("save_tick_v1.wav", 28)
 }
 
@@ -64,6 +66,12 @@ object WavSampleSynthesizer {
                     val frameRes = sin(TWO_PI * 310.0 * t) * exp(-t * 110.0) * 0.26
                     (barThud + mutedClack + frameRes) * 0.72
                 }
+                TypewriterSoundType.CARRIAGE_STEP -> {
+                    val pawlClick = sin(TWO_PI * 2250.0 * t) * exp(-t * 320.0) * 0.42 +
+                        nextNoise() * exp(-t * 420.0) * 0.36
+                    val bodyTap = sin(TWO_PI * 340.0 * t) * exp(-t * 190.0) * 0.22
+                    (pawlClick + bodyTap) * 0.56
+                }
                 TypewriterSoundType.BACKSPACE -> {
                     // Double-tooth escapement pawl click
                     val t2 = (t - 0.011).coerceAtLeast(0.0)
@@ -92,6 +100,13 @@ object WavSampleSynthesizer {
                     val env = exp(-t * 18.0) * (1.0 - exp(-t * 140.0))
                     val rattle = (nextNoise() * 0.55 + sin(TWO_PI * 520.0 * t) * 0.45) * pulse * env
                     rattle * 0.52
+                }
+                TypewriterSoundType.PAPER_FEED -> {
+                    // Dry roller grip swish + gentle indexing detent
+                    val rollerSwish = nextNoise() * (1.0 - exp(-t * 90.0)) * exp(-t * 26.0) * 0.42
+                    val notchBump = sin(TWO_PI * 190.0 * t) * exp(-t * 110.0) * 0.30 +
+                        sin(TWO_PI * 760.0 * t) * exp(-t * 220.0) * 0.16
+                    (rollerSwish + notchBump) * 0.58
                 }
                 TypewriterSoundType.SAVE_TICK -> {
                     val tick = sin(TWO_PI * 980.0 * t) * exp(-t * 280.0) * 0.35 +
@@ -238,14 +253,17 @@ class TypewriterSoundEngine(
         }
 
         if (type == TypewriterSoundType.NEWLINE_BELL) {
-            playSample(TypewriterSoundType.NEWLINE_BELL, safeVol * 0.85f, pitch = 1.0f)
-            playSample(TypewriterSoundType.CARRIAGE_RETURN, safeVol * 0.65f, pitch = 0.98f)
+            playSample(TypewriterSoundType.NEWLINE_BELL, safeVol * 0.84f, pitch = 1.0f)
+            playSample(TypewriterSoundType.CARRIAGE_RETURN, safeVol * 0.62f, pitch = 0.98f)
+            playSample(TypewriterSoundType.PAPER_FEED, safeVol * 0.46f, pitch = 0.98f)
             return
         }
 
         val gain = when (type) {
             TypewriterSoundType.SPACEBAR -> safeVol * 0.85f
+            TypewriterSoundType.CARRIAGE_STEP -> safeVol * 0.32f
             TypewriterSoundType.BACKSPACE -> safeVol * 0.78f
+            TypewriterSoundType.PAPER_FEED -> safeVol * 0.52f
             TypewriterSoundType.SAVE_TICK -> safeVol * 0.42f
             TypewriterSoundType.CARRIAGE_RETURN -> safeVol * 0.68f
             else -> safeVol
@@ -253,10 +271,28 @@ class TypewriterSoundEngine(
         val pitch = when (type) {
             TypewriterSoundType.KEY_CLICK -> 0.94f + Random.nextFloat() * 0.12f
             TypewriterSoundType.SPACEBAR -> 0.96f + Random.nextFloat() * 0.08f
+            TypewriterSoundType.CARRIAGE_STEP -> 0.95f + Random.nextFloat() * 0.10f
             TypewriterSoundType.BACKSPACE -> 0.97f + Random.nextFloat() * 0.06f
+            TypewriterSoundType.PAPER_FEED -> 0.96f + Random.nextFloat() * 0.08f
             else -> 1.0f
         }
         playSample(type, gain, pitch)
+
+        if (type == TypewriterSoundType.KEY_CLICK || type == TypewriterSoundType.SPACEBAR) {
+            playSample(
+                TypewriterSoundType.CARRIAGE_STEP,
+                safeVol * 0.26f,
+                0.95f + Random.nextFloat() * 0.10f
+            )
+        }
+    }
+
+    fun playPaperFeed() {
+        playKeystroke(TypewriterSoundType.PAPER_FEED)
+    }
+
+    fun playCarriageMovement() {
+        playKeystroke(TypewriterSoundType.CARRIAGE_RETURN)
     }
 
     private fun playSample(type: TypewriterSoundType, gain: Float, pitch: Float) {

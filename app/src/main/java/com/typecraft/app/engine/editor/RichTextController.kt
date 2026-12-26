@@ -434,18 +434,18 @@ object RichTextController {
                         fontSize = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.2).sp,
-                        color = colors.inkPrimary
+                        color = colors.paperInkPrimary
                     )
                     HeadingLevel.H2 -> SpanStyle(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.inkPrimary
+                        color = colors.paperInkPrimary
                     )
                     HeadingLevel.H3 -> SpanStyle(
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.25.sp,
-                        color = colors.capsuleAccent
+                        color = colors.paperAccentInk
                     )
                     HeadingLevel.BODY -> null
                 }
@@ -465,9 +465,9 @@ object RichTextController {
                         addStyle(
                             SpanStyle(
                                 color = if (kind == LineListKind.CHECKLIST_CHECKED) {
-                                    colors.inkMuted
+                                    colors.paperInkMuted
                                 } else {
-                                    colors.capsuleAccent
+                                    colors.paperAccentInk
                                 },
                                 fontWeight = FontWeight.SemiBold
                             ),
@@ -477,7 +477,7 @@ object RichTextController {
                         if (kind == LineListKind.CHECKLIST_CHECKED && lineEnd > prefixEnd) {
                             addStyle(
                                 SpanStyle(
-                                    color = colors.inkMuted,
+                                    color = colors.paperInkMuted,
                                     textDecoration = TextDecoration.LineThrough
                                 ),
                                 prefixEnd,
@@ -511,7 +511,7 @@ object RichTextController {
                     InlineStyleType.LINK -> {
                         addStyle(
                             SpanStyle(
-                                color = colors.capsuleAccent,
+                                color = colors.paperAccentInk,
                                 textDecoration = TextDecoration.Underline
                             ),
                             s,
@@ -535,7 +535,7 @@ object RichTextController {
                     val url = if (raw.startsWith("www.", ignoreCase = true)) "https://$raw" else raw
                     addStyle(
                         SpanStyle(
-                            color = colors.capsuleAccent,
+                            color = colors.paperAccentInk,
                             textDecoration = TextDecoration.Underline
                         ),
                         s,

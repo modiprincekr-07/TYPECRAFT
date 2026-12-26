@@ -567,7 +567,7 @@ private fun VintageNoteCard(
                 spotColor = colors.paperSheetEdgeShadow
             )
             .clip(RoundedCornerShape(13.dp))
-            .background(colors.paperSheetPrimary)
+            .background(colors.surfaceElevated)
             .then(
                 if (isActiveInEditor) {
                     Modifier.border(1.dp, colors.capsuleAccent.copy(alpha = 0.7f), RoundedCornerShape(13.dp))

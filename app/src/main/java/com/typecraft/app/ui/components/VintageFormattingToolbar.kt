@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -28,14 +26,16 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -54,7 +55,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.typecraft.app.engine.editor.HeadingLevel
 import com.typecraft.app.engine.editor.InlineStyleType
@@ -62,10 +62,9 @@ import com.typecraft.app.engine.editor.LineListKind
 import com.typecraft.app.ui.theme.TypecraftTheme
 
 /**
- * Minimal, unobtrusive vintage formatting bar docked cleanly above the keyboard.
- *
- * Default bar exposes only essential actions (Undo, Redo, Heading/Format, Checklist, More,
- * and Lighting/Studio sheet trigger). Secondary styles expand smoothly on demand.
+ * Single-row, low-weight contextual studio formatting bar directly above the keyboard.
+ * Shows only high-frequency controls (`Undo`, `Redo`, `Aa`, `B`, `Checklist`, `More` overflow,
+ * and `Tune` optics sheet) with secondary formatting neatly housed in an overflow menu.
  */
 @Composable
 fun VintageFormattingToolbar(
@@ -91,16 +90,13 @@ fun VintageFormattingToolbar(
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
-    val expandedScrollState = rememberScrollState()
 
-    var showMoreFormatting by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showLinkComposer by remember { mutableStateOf(false) }
     var linkUrlInput by remember { mutableStateOf("") }
     var linkLabelInput by remember { mutableStateOf("") }
 
-    LaunchedEffect(expandedScrollState.isScrollInProgress) {
-        onToolbarScrollActiveChange(expandedScrollState.isScrollInProgress)
-    }
+    onToolbarScrollActiveChange(false)
 
     AnimatedVisibility(
         visible = visible,
@@ -111,9 +107,9 @@ fun VintageFormattingToolbar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.backgroundSecondary.copy(alpha = 0.94f))
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .background(colors.backgroundSecondary.copy(alpha = 0.96f))
+                .padding(horizontal = 12.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             AnimatedVisibility(visible = showLinkComposer) {
                 Row(
@@ -124,9 +120,9 @@ fun VintageFormattingToolbar(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(7.dp))
                             .background(colors.surfaceInset)
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         BasicTextField(
                             value = linkUrlInput,
@@ -153,10 +149,10 @@ fun VintageFormattingToolbar(
 
                     Box(
                         modifier = Modifier
-                            .weight(0.75f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .weight(0.70f)
+                            .clip(RoundedCornerShape(7.dp))
                             .background(colors.surfaceInset)
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         BasicTextField(
                             value = linkLabelInput,
@@ -177,7 +173,7 @@ fun VintageFormattingToolbar(
                         )
                     }
 
-                    KeycapTextButton(
+                    QuietTextControl(
                         label = "SET",
                         active = linkUrlInput.isNotBlank(),
                         enabled = linkUrlInput.isNotBlank(),
@@ -190,7 +186,7 @@ fun VintageFormattingToolbar(
                         }
                     )
 
-                    KeycapTextButton(
+                    QuietTextControl(
                         label = "×",
                         active = false,
                         enabled = true,
@@ -200,113 +196,26 @@ fun VintageFormattingToolbar(
                 }
             }
 
-            // Secondary expandable formatting row (H1/H2/H3, B/I/U/S, Bullet, Numbered, Link)
-            AnimatedVisibility(visible = showMoreFormatting) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(expandedScrollState)
-                        .padding(bottom = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    KeycapTextButton(
-                        label = "H1",
-                        active = isBodyFocused && currentHeading == HeadingLevel.H1,
-                        enabled = isBodyFocused,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleHeading(HeadingLevel.H1) }
-                    )
-                    KeycapTextButton(
-                        label = "H2",
-                        active = isBodyFocused && currentHeading == HeadingLevel.H2,
-                        enabled = isBodyFocused,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleHeading(HeadingLevel.H2) }
-                    )
-                    KeycapTextButton(
-                        label = "H3",
-                        active = isBodyFocused && currentHeading == HeadingLevel.H3,
-                        enabled = isBodyFocused,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleHeading(HeadingLevel.H3) }
-                    )
+            // Top hairline separator cleanly decoupling toolbar from IME
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(colors.hairlineBorder)
+            )
 
-                    ToolbarDivider()
-
-                    KeycapTextButton(
-                        label = "B",
-                        active = isBodyFocused && InlineStyleType.BOLD in activeInlineStyles,
-                        enabled = isBodyFocused,
-                        fontWeight = FontWeight.Bold,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleInlineStyle(InlineStyleType.BOLD) }
-                    )
-                    KeycapTextButton(
-                        label = "I",
-                        active = isBodyFocused && InlineStyleType.ITALIC in activeInlineStyles,
-                        enabled = isBodyFocused,
-                        fontStyle = FontStyle.Italic,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleInlineStyle(InlineStyleType.ITALIC) }
-                    )
-                    KeycapTextButton(
-                        label = "U",
-                        active = isBodyFocused && InlineStyleType.UNDERLINE in activeInlineStyles,
-                        enabled = isBodyFocused,
-                        textDecoration = TextDecoration.Underline,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleInlineStyle(InlineStyleType.UNDERLINE) }
-                    )
-                    KeycapTextButton(
-                        label = "S",
-                        active = isBodyFocused && InlineStyleType.STRIKETHROUGH in activeInlineStyles,
-                        enabled = isBodyFocused,
-                        textDecoration = TextDecoration.LineThrough,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleInlineStyle(InlineStyleType.STRIKETHROUGH) }
-                    )
-
-                    ToolbarDivider()
-
-                    KeycapIconButton(
-                        icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                        contentDescription = "Bullet list",
-                        active = isBodyFocused && currentListKind == LineListKind.BULLET,
-                        enabled = isBodyFocused,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleList(LineListKind.BULLET) }
-                    )
-                    KeycapIconButton(
-                        icon = Icons.Rounded.FormatListNumbered,
-                        contentDescription = "Numbered list",
-                        active = isBodyFocused && currentListKind == LineListKind.NUMBERED,
-                        enabled = isBodyFocused,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { onToggleList(LineListKind.NUMBERED) }
-                    )
-                    KeycapIconButton(
-                        icon = Icons.Rounded.Link,
-                        contentDescription = "Insert or apply link",
-                        active = showLinkComposer || (isBodyFocused && InlineStyleType.LINK in activeInlineStyles),
-                        enabled = isBodyFocused,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { showLinkComposer = !showLinkComposer }
-                    )
-                }
-            }
-
-            // Minimal primary row: Undo, Redo, Heading cycle, Checklist, More (...), Studio Optics
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 1.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    KeycapIconButton(
+                    QuietIconControl(
                         icon = Icons.AutoMirrored.Rounded.Undo,
                         contentDescription = "Undo",
                         active = false,
@@ -314,7 +223,7 @@ fun VintageFormattingToolbar(
                         hapticsEnabled = hapticsEnabled,
                         onClick = onUndo
                     )
-                    KeycapIconButton(
+                    QuietIconControl(
                         icon = Icons.AutoMirrored.Rounded.Redo,
                         contentDescription = "Redo",
                         active = false,
@@ -323,13 +232,13 @@ fun VintageFormattingToolbar(
                         onClick = onRedo
                     )
 
-                    ToolbarDivider()
+                    ToolbarHairlineDivider()
 
                     val headingLabel = when {
                         !isBodyFocused || currentHeading == HeadingLevel.BODY -> "Aa"
                         else -> currentHeading.prefixTag.uppercase()
                     }
-                    KeycapTextButton(
+                    QuietTextControl(
                         label = headingLabel,
                         active = isBodyFocused && currentHeading != HeadingLevel.BODY,
                         enabled = isBodyFocused,
@@ -345,7 +254,16 @@ fun VintageFormattingToolbar(
                         }
                     )
 
-                    KeycapIconButton(
+                    QuietTextControl(
+                        label = "B",
+                        active = isBodyFocused && InlineStyleType.BOLD in activeInlineStyles,
+                        enabled = isBodyFocused,
+                        fontWeight = FontWeight.Bold,
+                        hapticsEnabled = hapticsEnabled,
+                        onClick = { onToggleInlineStyle(InlineStyleType.BOLD) }
+                    )
+
+                    QuietIconControl(
                         icon = Icons.Rounded.CheckBox,
                         contentDescription = "Checklist",
                         active = isBodyFocused && (
@@ -357,17 +275,102 @@ fun VintageFormattingToolbar(
                         onClick = { onToggleList(LineListKind.CHECKLIST_UNCHECKED) }
                     )
 
-                    KeycapIconButton(
-                        icon = Icons.Rounded.MoreHoriz,
-                        contentDescription = "More formatting options",
-                        active = showMoreFormatting,
-                        enabled = true,
-                        hapticsEnabled = hapticsEnabled,
-                        onClick = { showMoreFormatting = !showMoreFormatting }
-                    )
+                    // Compact overflow menu button housing secondary formatting options
+                    Box {
+                        QuietIconControl(
+                            icon = Icons.Rounded.MoreHoriz,
+                            contentDescription = "More formatting options",
+                            active = showOverflowMenu || showLinkComposer,
+                            enabled = true,
+                            hapticsEnabled = hapticsEnabled,
+                            onClick = { showOverflowMenu = true }
+                        )
+
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            containerColor = colors.surfaceElevated
+                        ) {
+                            HeadingLevel.entries.forEach { level ->
+                                val label = when (level) {
+                                    HeadingLevel.BODY -> "Body Paragraph"
+                                    HeadingLevel.H1 -> "Heading 1 (H1)"
+                                    HeadingLevel.H2 -> "Heading 2 (H2)"
+                                    HeadingLevel.H3 -> "Heading 3 (H3)"
+                                }
+                                OverflowFormatItem(
+                                    label = label,
+                                    selected = isBodyFocused && currentHeading == level,
+                                    enabled = isBodyFocused,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onToggleHeading(level)
+                                    }
+                                )
+                            }
+
+                            OverflowFormatItem(
+                                label = "Italic",
+                                selected = isBodyFocused && InlineStyleType.ITALIC in activeInlineStyles,
+                                enabled = isBodyFocused,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onToggleInlineStyle(InlineStyleType.ITALIC)
+                                }
+                            )
+                            OverflowFormatItem(
+                                label = "Underline",
+                                selected = isBodyFocused && InlineStyleType.UNDERLINE in activeInlineStyles,
+                                enabled = isBodyFocused,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onToggleInlineStyle(InlineStyleType.UNDERLINE)
+                                }
+                            )
+                            OverflowFormatItem(
+                                label = "Strikethrough",
+                                selected = isBodyFocused && InlineStyleType.STRIKETHROUGH in activeInlineStyles,
+                                enabled = isBodyFocused,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onToggleInlineStyle(InlineStyleType.STRIKETHROUGH)
+                                }
+                            )
+                            OverflowFormatItem(
+                                label = "Bullet List",
+                                icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                selected = isBodyFocused && currentListKind == LineListKind.BULLET,
+                                enabled = isBodyFocused,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onToggleList(LineListKind.BULLET)
+                                }
+                            )
+                            OverflowFormatItem(
+                                label = "Numbered List",
+                                icon = Icons.Rounded.FormatListNumbered,
+                                selected = isBodyFocused && currentListKind == LineListKind.NUMBERED,
+                                enabled = isBodyFocused,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onToggleList(LineListKind.NUMBERED)
+                                }
+                            )
+                            OverflowFormatItem(
+                                label = "Insert Link...",
+                                icon = Icons.Rounded.Link,
+                                selected = showLinkComposer || (isBodyFocused && InlineStyleType.LINK in activeInlineStyles),
+                                enabled = isBodyFocused,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showLinkComposer = !showLinkComposer
+                                }
+                            )
+                        }
+                    }
 
                     if (detectedLinkAtCursor != null) {
-                        KeycapIconButton(
+                        QuietIconControl(
                             icon = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = "Open link",
                             active = true,
@@ -378,8 +381,7 @@ fun VintageFormattingToolbar(
                     }
                 }
 
-                // Compact Optics / Lighting Sheet Trigger
-                KeycapIconButton(
+                QuietIconControl(
                     icon = Icons.Rounded.Tune,
                     contentDescription = "Open lighting & carriage controls",
                     active = false,
@@ -393,10 +395,65 @@ fun VintageFormattingToolbar(
 }
 
 @Composable
-private fun ToolbarDivider() {
+private fun OverflowFormatItem(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    icon: ImageVector? = null,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+
+    DropdownMenuItem(
+        enabled = enabled,
+        text = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) colors.capsuleAccent else colors.inkSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                BasicText(
+                    text = label,
+                    style = typography.metadata.copy(
+                        color = when {
+                            !enabled -> colors.inkMuted.copy(alpha = 0.45f)
+                            selected -> colors.capsuleAccent
+                            else -> colors.inkPrimary
+                        }
+                    )
+                )
+            }
+        },
+        trailingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = colors.capsuleAccent,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        } else {
+            null
+        },
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun ToolbarHairlineDivider() {
     val colors = TypecraftTheme.colors
     Box(
         modifier = Modifier
+            .padding(horizontal = 4.dp)
             .width(1.dp)
             .height(14.dp)
             .background(colors.hairlineBorder)
@@ -404,14 +461,13 @@ private fun ToolbarDivider() {
 }
 
 @Composable
-private fun KeycapTextButton(
+private fun QuietTextControl(
     label: String,
     active: Boolean,
     enabled: Boolean,
     hapticsEnabled: Boolean,
     fontWeight: FontWeight = FontWeight.SemiBold,
     fontStyle: FontStyle = FontStyle.Normal,
-    textDecoration: TextDecoration = TextDecoration.None,
     onClick: () -> Unit
 ) {
     val colors = TypecraftTheme.colors
@@ -419,16 +475,16 @@ private fun KeycapTextButton(
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
 
-    val bg = if (active) colors.controlSelectedSurface else colors.controlSurface
+    val bg = if (active) colors.capsuleAccent.copy(alpha = 0.16f) else Color.Transparent
     val textColor = when {
-        !enabled -> colors.inkMuted.copy(alpha = 0.45f)
-        active -> colors.onSelectedControlSurface
-        else -> colors.onControlSurface
+        !enabled -> colors.inkMuted.copy(alpha = 0.42f)
+        active -> colors.capsuleAccent
+        else -> colors.inkSecondary
     }
 
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .clickable(
                 interactionSource = interaction,
@@ -441,7 +497,7 @@ private fun KeycapTextButton(
                 }
             )
             .semantics { contentDescription = label }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         BasicText(
@@ -449,15 +505,14 @@ private fun KeycapTextButton(
             style = typography.controlLabel.copy(
                 color = textColor,
                 fontWeight = fontWeight,
-                fontStyle = fontStyle,
-                textDecoration = textDecoration
+                fontStyle = fontStyle
             )
         )
     }
 }
 
 @Composable
-private fun KeycapIconButton(
+private fun QuietIconControl(
     icon: ImageVector,
     contentDescription: String,
     active: Boolean,
@@ -469,17 +524,17 @@ private fun KeycapIconButton(
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
 
-    val bg = if (active) colors.controlSelectedSurface else colors.controlSurface
+    val bg = if (active) colors.capsuleAccent.copy(alpha = 0.16f) else Color.Transparent
     val tint = when {
-        !enabled -> colors.inkMuted.copy(alpha = 0.45f)
-        active -> colors.onSelectedControlSurface
-        else -> colors.onControlSurface
+        !enabled -> colors.inkMuted.copy(alpha = 0.42f)
+        active -> colors.capsuleAccent
+        else -> colors.inkSecondary
     }
 
     Box(
         modifier = Modifier
             .size(30.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .clickable(
                 interactionSource = interaction,
@@ -498,7 +553,7 @@ private fun KeycapIconButton(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(16.dp)
         )
     }
 }

@@ -220,17 +220,13 @@ fun PhysicalPaperSheet(
 
                 val w = size.width
                 val curlHeight = if (hasTopScrollSegmentProvider()) 34.dp.toPx() else 20.dp.toPx()
-                val curlAlpha = if (hasTopScrollSegmentProvider()) {
-                    if (colors.isDark) 0.44f else 0.20f
-                } else {
-                    if (colors.isDark) 0.22f else 0.08f
-                }
+                val curlAlpha = if (hasTopScrollSegmentProvider()) 0.22f else 0.09f
 
                 // Gentle exiting segment roll/curl shadow strictly along upper paper strip edge
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0.0f to colors.paperSheetEdgeShadow.copy(alpha = curlAlpha),
-                        0.38f to colors.paperSheetEdgeHighlight.copy(alpha = if (colors.isDark) 0.05f else 0.14f),
+                        0.0f to colors.paperInkSecondary.copy(alpha = curlAlpha),
+                        0.38f to colors.paperSheetEdgeHighlight.copy(alpha = 0.14f),
                         1.0f to Color.Transparent,
                         startY = 0f,
                         endY = curlHeight
@@ -248,7 +244,7 @@ fun PhysicalPaperSheet(
                 foldShadowPath.close()
                 drawPath(
                     path = foldShadowPath,
-                    color = colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.48f else 0.22f)
+                    color = colors.paperInkSecondary.copy(alpha = 0.22f)
                 )
 
                 foldFlapPath.reset()

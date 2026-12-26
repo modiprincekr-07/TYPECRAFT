@@ -48,11 +48,11 @@ fun PaperAtmosphereLightingLayer(
         val bloom = physicsEngine.spotlightBloomProvider()
         val strike = physicsEngine.strikerThrowProvider()
 
-        // 1. Subtle ambient dimming inside paper bounds (controlled cleanly by Low without hiding ink)
+        // 1. Gentle warm-dimming ambient veil over ivory paper (restrained Low range so ink always pops)
         val darknessAlpha = if (colors.isDark) {
-            (controls.low * 0.36f).coerceIn(0f, 0.42f)
+            (controls.low * 0.16f).coerceIn(0f, 0.20f)
         } else {
-            (controls.low * 0.05f).coerceIn(0f, 0.08f)
+            (controls.low * 0.06f).coerceIn(0f, 0.09f)
         }
         if (darknessAlpha > 0.005f) {
             drawRect(color = Color.Black.copy(alpha = darknessAlpha))
@@ -627,7 +627,7 @@ private fun DrawScope.drawIntegratedElectricalWiring(
 ) {
     val copperWire = colors.capsuleAccent.copy(alpha = if (colors.isDark) 0.58f else 0.72f)
     val insulatedWire = colors.carriageHousingTop.copy(alpha = if (colors.isDark) 0.72f else 0.85f)
-    val cyanSpark = Color(0xFF7AE8FF)
+    val cyanSpark = colors.electricAccent
     val terminalY = (deckHeight - 5.dp.toPx()).coerceAtLeast(railY + 8.dp.toPx())
     val carriageJunctionY = carriageY + 6.dp.toPx()
     val swayX = if (reducedMotion) 0f else (velocityX * 0.012f).coerceIn(-12.dp.toPx(), 12.dp.toPx())

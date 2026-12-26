@@ -588,6 +588,7 @@ fun HomeEditorScreen(
 
         if (wrappedOrReturned && lastEnterFeedGeneration != editGeneration) {
             physicsEngine.triggerPaperFeedPulse(lineStepFraction = 0.85f)
+            soundEngine?.playPaperFeed()
         }
 
         val rect = CaretTracker.resolveCursorRect(layout, activeValue.selection.end)
@@ -676,11 +677,11 @@ fun HomeEditorScreen(
     }
     val charCount = titleValue.text.length + subtitleValue.text.length + bodyValue.text.length
 
-    val inkShadow = remember(colors.inkPrimary, colors.isDark) {
+    val inkShadow = remember(colors.paperInkPrimary) {
         Shadow(
-            color = colors.inkPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.08f),
+            color = colors.paperInkPrimary.copy(alpha = 0.09f),
             offset = Offset(0.35f, 0.55f),
-            blurRadius = 0.8f
+            blurRadius = 0.7f
         )
     }
 
@@ -848,10 +849,10 @@ fun HomeEditorScreen(
                                         },
                                         placeholder = "Write a love note?",
                                         textStyle = typography.title.copy(
-                                            color = colors.inkPrimary,
+                                            color = colors.paperInkPrimary,
                                             shadow = inkShadow
                                         ),
-                                        placeholderColor = colors.inkMuted,
+                                        placeholderColor = colors.paperInkMuted,
                                         imeAction = ImeAction.Next,
                                         onLayout = { titleLayout = it },
                                         onPositioned = { titleCoords = it },
@@ -872,10 +873,10 @@ fun HomeEditorScreen(
                                         },
                                         placeholder = "Optional subtitle...",
                                         textStyle = typography.subtitle.copy(
-                                            color = colors.inkSecondary,
+                                            color = colors.paperInkSecondary,
                                             shadow = inkShadow
                                         ),
-                                        placeholderColor = colors.inkMuted.copy(alpha = 0.72f),
+                                        placeholderColor = colors.paperInkMuted.copy(alpha = 0.78f),
                                         imeAction = ImeAction.Next,
                                         onLayout = { subtitleLayout = it },
                                         onPositioned = { subtitleCoords = it },
@@ -934,10 +935,10 @@ fun HomeEditorScreen(
                                         onValueChange = ::handleBodyChange,
                                         placeholder = "Begin here.",
                                         textStyle = typography.body.copy(
-                                            color = colors.inkPrimary,
+                                            color = colors.paperInkPrimary,
                                             shadow = inkShadow
                                         ),
-                                        placeholderColor = colors.inkMuted,
+                                        placeholderColor = colors.paperInkMuted,
                                         imeAction = ImeAction.Default,
                                         minHeightDp = 220,
                                         extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),

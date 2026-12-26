@@ -311,7 +311,7 @@ private fun PinnedVaultCard(
                 spotColor = colors.paperSheetEdgeShadow
             )
             .clip(RoundedCornerShape(13.dp))
-            .background(colors.paperSheetPrimary)
+            .background(colors.surfaceElevated)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

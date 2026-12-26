@@ -5,8 +5,12 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,19 +23,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,11 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -73,8 +77,8 @@ import kotlinx.coroutines.withContext
 private val FONT_SCALE_OPTIONS = listOf(0.85f, 1.00f, 1.15f, 1.30f)
 
 /**
- * Page 3 (Swipe Right from Archive / Top Studio Gear Icon): Borderless Studio Controls,
- * Typewriter Sound Engine, Accessibility, Notifications, Offline Backup, and Note Export.
+ * Page 3 (Swipe Right from Archive / Top Studio Gear Icon): Clean iOS-inspired grouped
+ * Settings across 8 calm sections without heavy borders or noisy outlines.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,8 +140,8 @@ fun SettingsScreen(
                         stream.write(json.toByteArray(Charsets.UTF_8))
                     } ?: error("Unable to open output stream")
                 }
-                "BACKUP EXPORTED CLEANLY"
-            }.getOrElse { err -> "EXPORT FAILED: ${err.message ?: "IO error"}" }
+                "Backup exported cleanly"
+            }.getOrElse { err -> "Export failed: ${err.message ?: "IO error"}" }
             studioFeedback = resultMessage
         }
     }
@@ -154,8 +158,8 @@ fun SettingsScreen(
                     } ?: error("Unable to read backup file")
                 }
                 val summary = notesRepository.importFullBackupJson(raw)
-                "IMPORTED ${summary.notesImported} NOTES · ${summary.categoriesImported} SHELVES · ${summary.labelsImported} LABELS"
-            }.getOrElse { err -> "IMPORT FAILED: ${err.message ?: "Invalid JSON"}" }
+                "Imported ${summary.notesImported} notes · ${summary.categoriesImported} shelves · ${summary.labelsImported} labels"
+            }.getOrElse { err -> "Import failed: ${err.message ?: "Invalid JSON"}" }
             studioFeedback = resultMessage
         }
     }
@@ -173,8 +177,8 @@ fun SettingsScreen(
                         stream.write(md.toByteArray(Charsets.UTF_8))
                     } ?: error("Unable to open output stream")
                 }
-                "MARKDOWN SAVED"
-            }.getOrElse { err -> "SAVE FAILED: ${err.message ?: "IO error"}" }
+                "Markdown note saved"
+            }.getOrElse { err -> "Save failed: ${err.message ?: "IO error"}" }
             studioFeedback = msg
         }
     }
@@ -185,135 +189,139 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        BasicText(
-            text = "STUDIO // CALIBRATION",
-            style = typography.metadata.copy(color = colors.inkSecondary)
-        )
-        BasicText(
-            text = "Studio Controls",
-            style = typography.h1.copy(color = colors.inkPrimary)
-        )
-        BasicText(
-            text = "Appearance, typewriter acoustics, mechanics, accessibility, and offline backup.",
-            style = typography.subtitle.copy(color = colors.inkSecondary)
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(
+                text = "STUDIO PREFERENCES",
+                style = typography.controlLabel.copy(color = colors.inkSecondary)
+            )
+            BasicText(
+                text = "Settings",
+                style = typography.h1.copy(color = colors.inkPrimary)
+            )
+        }
 
         if (studioFeedback != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(colors.controlSelectedSurface)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 BasicText(
                     text = studioFeedback!!,
-                    style = typography.controlLabel.copy(color = colors.onSelectedControlSurface)
+                    style = typography.metadata.copy(color = colors.onSelectedControlSurface)
                 )
             }
         }
 
         // 1. THEME & APPEARANCE
-        StudioSectionCard(title = "THEME & APPEARANCE") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TypecraftThemeMode.entries.forEach { mode ->
-                    val selected = mode == themeMode
-                    StudioSelectBox(
-                        label = mode.displayName,
-                        selected = selected,
-                        onClick = { onSelectTheme(mode) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+        IosSettingsSection(title = "THEME & APPEARANCE") {
+            TypecraftThemeMode.entries.forEachIndexed { idx, mode ->
+                if (idx > 0) IosInsetDivider()
+                IosCheckOptionRow(
+                    title = mode.displayName,
+                    subtitle = mode.tagline,
+                    selected = mode == themeMode,
+                    onClick = { onSelectTheme(mode) }
+                )
             }
-
-            BasicText(
-                text = "TYPEFACE VARIANT",
-                style = typography.controlLabel.copy(color = colors.inkSecondary)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TypecraftFontVariant.entries.forEach { variant ->
-                    val selected = variant == studioPreferences.fontVariant
-                    StudioOptionRow(
-                        title = variant.displayName,
-                        subtitle = variant.subtitle,
-                        selected = selected,
+            IosInsetDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BasicText(
+                    text = "Default Category for New Notes",
+                    style = typography.h3.copy(color = colors.inkPrimary)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IosChoiceChip(
+                        label = "None",
+                        selected = studioPreferences.defaultCategoryId == null,
                         onClick = {
-                            scope.launch { settingsRepository?.setFontVariant(variant) }
+                            scope.launch { settingsRepository?.setDefaultCategoryId(null) }
                         }
                     )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BasicText(
-                    text = "FONT SCALE",
-                    style = typography.controlLabel.copy(color = colors.inkSecondary)
-                )
-                BasicText(
-                    text = String.format(Locale.US, "%.2fx", studioPreferences.fontScale),
-                    style = typography.numericValue.copy(color = colors.capsuleAccent)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FONT_SCALE_OPTIONS.forEach { scale ->
-                    val selected = kotlin.math.abs(studioPreferences.fontScale - scale) < 0.03f
-                    StudioPillButton(
-                        label = String.format(Locale.US, "%.2fx", scale),
-                        selected = selected,
-                        onClick = {
-                            scope.launch { settingsRepository?.setFontScale(scale) }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            BasicText(
-                text = "DEFAULT CATEGORY FOR NEW DRAFTS",
-                style = typography.controlLabel.copy(color = colors.inkSecondary)
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StudioPillButton(
-                    label = "None",
-                    selected = studioPreferences.defaultCategoryId == null,
-                    onClick = {
-                        scope.launch { settingsRepository?.setDefaultCategoryId(null) }
+                    categories.forEach { cat ->
+                        IosChoiceChip(
+                            label = cat.name,
+                            selected = studioPreferences.defaultCategoryId == cat.id,
+                            onClick = {
+                                scope.launch { settingsRepository?.setDefaultCategoryId(cat.id) }
+                            }
+                        )
                     }
-                )
-                categories.forEach { cat ->
-                    StudioPillButton(
-                        label = cat.name,
-                        selected = studioPreferences.defaultCategoryId == cat.id,
-                        onClick = {
-                            scope.launch { settingsRepository?.setDefaultCategoryId(cat.id) }
-                        }
-                    )
                 }
             }
         }
 
-        // 2. PHYSICS, ACOUSTICS & MOTION STUDIO
-        StudioSectionCard(title = "MECHANICS & SOUND ENGINE") {
-            StudioToggleRow(
+        // 2. TYPOGRAPHY
+        IosSettingsSection(title = "TYPOGRAPHY") {
+            TypecraftFontVariant.entries.forEachIndexed { idx, variant ->
+                if (idx > 0) IosInsetDivider()
+                IosCheckOptionRow(
+                    title = variant.displayName,
+                    subtitle = variant.subtitle,
+                    selected = variant == studioPreferences.fontVariant,
+                    onClick = {
+                        scope.launch { settingsRepository?.setFontVariant(variant) }
+                    }
+                )
+            }
+            IosInsetDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = "Editor Font Size",
+                        style = typography.h3.copy(color = colors.inkPrimary)
+                    )
+                    BasicText(
+                        text = String.format(Locale.US, "%.2fx", studioPreferences.fontScale),
+                        style = typography.numericValue.copy(color = colors.capsuleAccent)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FONT_SCALE_OPTIONS.forEach { scale ->
+                        val selected = kotlin.math.abs(studioPreferences.fontScale - scale) < 0.03f
+                        IosChoiceChip(
+                            label = String.format(Locale.US, "%.2fx", scale),
+                            selected = selected,
+                            onClick = {
+                                scope.launch { settingsRepository?.setFontScale(scale) }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. MECHANICAL SOUND
+        IosSettingsSection(title = "MECHANICAL SOUND") {
+            IosToggleRow(
                 title = "Typewriter Keystroke Sound",
-                subtitle = "Synthesized mechanical clack, spacebar thud, backspace & bell",
+                subtitle = "Acoustic key strike, spacebar, carriage tick, bell & paper feed",
                 checked = studioPreferences.soundEnabled,
                 onToggle = {
                     scope.launch {
@@ -321,26 +329,31 @@ fun SettingsScreen(
                     }
                 }
             )
-
             if (studioPreferences.soundEnabled) {
-                MechanicalParameterSlider(
-                    param = EditorControlParam.LIGHT, // Reused UI slider range 0..1 below via custom wrapper
-                    value = studioPreferences.soundVolume,
-                    onValueChange = { nextVol ->
-                        scope.launch { settingsRepository?.setSoundVolume(nextVol) }
-                    },
-                    onReset = {
-                        scope.launch { settingsRepository?.setSoundVolume(0.75f) }
-                    },
-                    labelOverride = "SOUND VOLUME",
-                    defaultValueOverride = 0.75f,
-                    hapticsEnabled = studioPreferences.hapticsEnabled
-                )
+                IosInsetDivider()
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    MechanicalParameterSlider(
+                        param = EditorControlParam.LIGHT,
+                        value = studioPreferences.soundVolume,
+                        onValueChange = { nextVol ->
+                            scope.launch { settingsRepository?.setSoundVolume(nextVol) }
+                        },
+                        onReset = {
+                            scope.launch { settingsRepository?.setSoundVolume(0.75f) }
+                        },
+                        labelOverride = "SOUND VOLUME",
+                        defaultValueOverride = 0.75f,
+                        hapticsEnabled = studioPreferences.hapticsEnabled
+                    )
+                }
             }
+        }
 
-            StudioToggleRow(
+        // 4. HAPTIC FEEDBACK
+        IosSettingsSection(title = "HAPTIC FEEDBACK") {
+            IosToggleRow(
                 title = "Haptic Mechanical Click",
-                subtitle = "Tactile striker click impulse on keypress and slider detents",
+                subtitle = "Subtle striker detent impulse on typing and slider adjustments",
                 checked = studioPreferences.hapticsEnabled,
                 onToggle = {
                     scope.launch {
@@ -348,10 +361,45 @@ fun SettingsScreen(
                     }
                 }
             )
+        }
 
-            StudioToggleRow(
-                title = "Reduced Motion (Accessibility)",
-                subtitle = "Softens striker recoil and filament drift while keeping exact caret tracking",
+        // 5. ANIMATION & MOTION
+        IosSettingsSection(title = "ANIMATION & MOTION") {
+            PhysicsFeelPreset.entries.forEachIndexed { idx, preset ->
+                if (idx > 0) IosInsetDivider()
+                IosCheckOptionRow(
+                    title = preset.displayName,
+                    subtitle = preset.description,
+                    selected = preset == studioPreferences.physicsPreset,
+                    onClick = {
+                        scope.launch { settingsRepository?.setPhysicsPreset(preset) }
+                    }
+                )
+            }
+            IosInsetDivider()
+            IosActionRow(
+                title = "Reset Studio Lighting & Carriage Sliders",
+                subtitle = if (areControlsAtDefault) {
+                    "All parameters calibrated to defaults"
+                } else {
+                    "Restore Light, Low, Spread, Fall, Reach, and Size"
+                },
+                enabled = !areControlsAtDefault,
+                accentValue = if (areControlsAtDefault) "Default" else "Reset",
+                onClick = {
+                    scope.launch {
+                        settingsRepository?.resetAllSpotlightControls()
+                        studioFeedback = "Spotlight sliders restored to defaults"
+                    }
+                }
+            )
+        }
+
+        // 6. ACCESSIBILITY
+        IosSettingsSection(title = "ACCESSIBILITY") {
+            IosToggleRow(
+                title = "Reduced Motion",
+                subtitle = "Minimizes recoil, arcs, and star inertia while preserving exact caret tracking",
                 checked = studioPreferences.reducedMotion,
                 onToggle = {
                     scope.launch {
@@ -359,291 +407,151 @@ fun SettingsScreen(
                     }
                 }
             )
-
-            BasicText(
-                text = "ANIMATION FEEL PRESET",
-                style = typography.controlLabel.copy(color = colors.inkSecondary)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                PhysicsFeelPreset.entries.forEach { preset ->
-                    StudioOptionRow(
-                        title = preset.displayName,
-                        subtitle = preset.description,
-                        selected = preset == studioPreferences.physicsPreset,
-                        onClick = {
-                            scope.launch { settingsRepository?.setPhysicsPreset(preset) }
-                        }
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (areControlsAtDefault) colors.controlSurface else colors.controlSelectedSurface)
-                    .clickable(enabled = !areControlsAtDefault, role = Role.Button) {
-                        scope.launch {
-                            settingsRepository?.resetAllSpotlightControls()
-                            studioFeedback = "SPOTLIGHT SLIDERS RESET TO DEFAULT"
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(
-                        text = "Reset Spotlight Sliders",
-                        style = typography.h3.copy(
-                            color = if (areControlsAtDefault) colors.onControlSurface else colors.onSelectedControlSurface
-                        )
-                    )
-                    BasicText(
-                        text = if (areControlsAtDefault) {
-                            "Light, Low, Spread, Fall, Reach, Size at defaults"
-                        } else {
-                            "Restore Light, Low, Spread, Fall, Reach, Size"
-                        },
-                        style = typography.metadata.copy(
-                            color = if (areControlsAtDefault) {
-                                colors.inkMuted
-                            } else {
-                                colors.onSelectedControlSurface.copy(alpha = 0.78f)
-                            }
-                        )
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.RestartAlt,
-                    contentDescription = "Reset all spotlight sliders",
-                    tint = if (areControlsAtDefault) colors.inkMuted else colors.onSelectedControlSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
 
-        // 3. NOTIFICATIONS & OFFLINE BACKUP / EXPORT
-        StudioSectionCard(title = "NOTIFICATIONS & DATA") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(colors.controlSurface)
-                    .clickable(role = Role.Button) {
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                        runCatching { context.startActivity(intent) }.onFailure {
-                            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            }
-                            runCatching { context.startActivity(fallback) }
-                        }
+        // 7. NOTIFICATIONS
+        IosSettingsSection(title = "NOTIFICATIONS") {
+            IosNavigationRow(
+                title = "System Notification Settings",
+                subtitle = if (hasNotifPermission) {
+                    "Allowed — Pinned tray active"
+                } else {
+                    "Permission required for persistent pinned notes"
+                },
+                statusText = if (hasNotifPermission) "Allowed" else "Off",
+                statusColor = if (hasNotifPermission) colors.capsuleAccent else colors.dangerInk,
+                onClick = {
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                     }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(
-                        text = "System Notification Settings",
-                        style = typography.h3.copy(color = colors.onControlSurface)
-                    )
-                    BasicText(
-                        text = if (hasNotifPermission) {
-                            "STATUS: GRANTED — Pinned Tray Ready"
-                        } else {
-                            "STATUS: DISABLED — Tap to Enable in System Settings"
-                        },
-                        style = typography.controlLabel.copy(
-                            color = if (hasNotifPermission) colors.capsuleAccent else colors.dangerInk
-                        )
-                    )
+                    runCatching { context.startActivity(intent) }.onFailure {
+                        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                        }
+                        runCatching { context.startActivity(fallback) }
+                    }
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = "Open notification settings",
-                    tint = colors.capsuleAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            BasicText(
-                text = "FULL LIBRARY BACKUP (100% OFFLINE JSON)",
-                style = typography.controlLabel.copy(color = colors.inkSecondary)
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StudioActionChip(
-                    icon = Icons.Rounded.Upload,
-                    label = "EXPORT JSON",
-                    onClick = {
-                        exportBackupLauncher.launch("typecraft-backup-${System.currentTimeMillis()}.json")
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                StudioActionChip(
-                    icon = Icons.Rounded.Download,
-                    label = "IMPORT JSON",
-                    onClick = {
-                        importBackupLauncher.launch(arrayOf("application/json", "text/*"))
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        }
 
-            val currentItem = activeNoteItem
-            BasicText(
-                text = "EXPORT ACTIVE NOTE (${currentItem?.note?.title?.ifBlank { "Untitled" } ?: "None"})",
-                style = typography.controlLabel.copy(color = colors.inkSecondary)
+        // 8. BACKUP & DATA
+        val currentItem = activeNoteItem
+        val currentTitleLabel = currentItem?.note?.title?.ifBlank { "Untitled" } ?: "No active note"
+        IosSettingsSection(title = "BACKUP & DATA") {
+            IosNavigationRow(
+                title = "Export Offline JSON Backup",
+                subtitle = "Save all notes, categories, labels, and pin states locally",
+                onClick = {
+                    exportBackupLauncher.launch("typecraft-backup-${System.currentTimeMillis()}.json")
+                }
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StudioActionChip(
-                    icon = Icons.Rounded.Share,
-                    label = "SHARE .TXT",
-                    enabled = currentItem != null,
-                    onClick = {
-                        val item = currentItem ?: return@StudioActionChip
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(
-                                Intent.EXTRA_SUBJECT,
-                                NoteExporter.suggestedFileName(item.note.title, "txt")
-                            )
-                            putExtra(Intent.EXTRA_TEXT, NoteExporter.toPlainText(item))
-                        }
-                        context.startActivity(Intent.createChooser(send, "Share as .txt"))
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                StudioActionChip(
-                    icon = Icons.Rounded.Share,
-                    label = "SHARE .MD",
-                    enabled = currentItem != null,
-                    onClick = {
-                        val item = currentItem ?: return@StudioActionChip
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(
-                                Intent.EXTRA_SUBJECT,
-                                NoteExporter.suggestedFileName(item.note.title, "md")
-                            )
-                            putExtra(Intent.EXTRA_TEXT, NoteExporter.toMarkdown(item))
-                        }
-                        context.startActivity(Intent.createChooser(send, "Share as .md"))
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                StudioActionChip(
-                    icon = Icons.Rounded.Upload,
-                    label = "SAVE .MD",
-                    enabled = currentItem != null,
-                    onClick = {
-                        val item = currentItem ?: return@StudioActionChip
-                        exportMarkdownFileLauncher.launch(
+            IosInsetDivider()
+            IosNavigationRow(
+                title = "Import JSON Backup",
+                subtitle = "Restore notes and shelves from a saved backup file",
+                onClick = {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                }
+            )
+            IosInsetDivider()
+            IosNavigationRow(
+                title = "Share Active Note (.txt)",
+                subtitle = currentTitleLabel,
+                enabled = currentItem != null,
+                onClick = {
+                    val item = currentItem ?: return@IosNavigationRow
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            Intent.EXTRA_SUBJECT,
+                            NoteExporter.suggestedFileName(item.note.title, "txt")
+                        )
+                        putExtra(Intent.EXTRA_TEXT, NoteExporter.toPlainText(item))
+                    }
+                    context.startActivity(Intent.createChooser(send, "Share as .txt"))
+                }
+            )
+            IosInsetDivider()
+            IosNavigationRow(
+                title = "Share Active Note (.md)",
+                subtitle = currentTitleLabel,
+                enabled = currentItem != null,
+                onClick = {
+                    val item = currentItem ?: return@IosNavigationRow
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            Intent.EXTRA_SUBJECT,
                             NoteExporter.suggestedFileName(item.note.title, "md")
                         )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                        putExtra(Intent.EXTRA_TEXT, NoteExporter.toMarkdown(item))
+                    }
+                    context.startActivity(Intent.createChooser(send, "Share as .md"))
+                }
+            )
+            IosInsetDivider()
+            IosNavigationRow(
+                title = "Save Active Note File (.md)",
+                subtitle = currentTitleLabel,
+                enabled = currentItem != null,
+                onClick = {
+                    val item = currentItem ?: return@IosNavigationRow
+                    exportMarkdownFileLauncher.launch(
+                        NoteExporter.suggestedFileName(item.note.title, "md")
+                    )
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
         BasicText(
-            text = "← SWIPE LEFT TO RETURN TO ARCHIVE",
-            style = typography.controlLabel.copy(color = colors.inkMuted)
+            text = "Swipe left to return to Archive",
+            style = typography.metadata.copy(color = colors.inkMuted),
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
         )
     }
 }
 
 @Composable
-private fun StudioSectionCard(
+private fun IosSettingsSection(
     title: String,
     content: @Composable () -> Unit
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (colors.isDark) 6.dp else 3.dp,
-                shape = RoundedCornerShape(14.dp),
-                ambientColor = colors.paperSheetEdgeShadow,
-                spotColor = colors.paperSheetEdgeShadow
-            )
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.paperSheetPrimary)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicText(
             text = title,
-            style = typography.controlLabel.copy(color = colors.capsuleAccent)
+            style = typography.controlLabel.copy(color = colors.inkSecondary),
+            modifier = Modifier.padding(horizontal = 6.dp)
         )
-        content()
-    }
-}
-
-@Composable
-private fun StudioSelectBox(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = TypecraftTheme.colors
-    val typography = TypecraftTheme.typography
-    val interaction = remember { MutableInteractionSource() }
-
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.controlSelectedSurface else colors.controlSurface)
-            .then(
-                if (selected) {
-                    Modifier.border(1.dp, colors.capsuleAccent.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.RadioButton,
-                onClick = onClick
-            )
-            .semantics { contentDescription = "Select $label" }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(if (selected) colors.capsuleAccent else colors.inkMuted.copy(alpha = 0.45f))
-        )
-        BasicText(
-            text = label,
-            style = typography.h3.copy(
-                color = if (selected) colors.onSelectedControlSurface else colors.onControlSurface
-            )
-        )
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceElevated)
+        ) {
+            content()
+        }
     }
 }
 
 @Composable
-private fun StudioOptionRow(
+private fun IosInsetDivider() {
+    val colors = TypecraftTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp)
+            .height(0.5.dp)
+            .background(colors.hairlineBorder)
+    )
+}
+
+@Composable
+private fun IosCheckOptionRow(
     title: String,
     subtitle: String,
     selected: Boolean,
@@ -656,54 +564,46 @@ private fun StudioOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) colors.controlSelectedSurface else colors.controlSurface)
-            .then(
-                if (selected) {
-                    Modifier.border(1.dp, colors.capsuleAccent.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
-                } else {
-                    Modifier
-                }
-            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.RadioButton,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .semantics { contentDescription = "Select $title" }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(if (selected) colors.capsuleAccent else colors.inkMuted.copy(alpha = 0.4f))
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             BasicText(
                 text = title,
                 style = typography.h3.copy(
-                    color = if (selected) colors.onSelectedControlSurface else colors.onControlSurface
+                    color = colors.inkPrimary,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 )
             )
             BasicText(
                 text = subtitle,
-                style = typography.metadata.copy(
-                    color = if (selected) {
-                        colors.onSelectedControlSurface.copy(alpha = 0.78f)
-                    } else {
-                        colors.inkSecondary
-                    }
-                )
+                style = typography.metadata.copy(color = colors.inkSecondary)
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Selected",
+                tint = colors.capsuleAccent,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
 }
 
 @Composable
-private fun StudioToggleRow(
+private fun IosToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -713,23 +613,32 @@ private fun StudioToggleRow(
     val typography = TypecraftTheme.typography
     val interaction = remember { MutableInteractionSource() }
 
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) colors.capsuleAccent else colors.surfaceInset,
+        animationSpec = tween(durationMillis = 200),
+        label = "switchTrack"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 18.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+        label = "switchThumb"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .background(colors.controlSurface.copy(alpha = 0.75f))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Switch,
                 onClick = onToggle
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             BasicText(
@@ -744,22 +653,138 @@ private fun StudioToggleRow(
 
         Box(
             modifier = Modifier
+                .width(44.dp)
+                .height(26.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(if (checked) colors.controlSelectedSurface else colors.surfaceInset)
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .background(trackColor)
+                .padding(3.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            BasicText(
-                text = if (checked) "ON" else "OFF",
-                style = typography.controlLabel.copy(
-                    color = if (checked) colors.onSelectedControlSurface else colors.inkMuted
-                )
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (checked) colors.onDarkControlInk else colors.inkPrimary.copy(alpha = 0.85f))
             )
         }
     }
 }
 
 @Composable
-private fun StudioPillButton(
+private fun IosNavigationRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean = true,
+    statusText: String? = null,
+    statusColor: Color = TypecraftTheme.colors.inkSecondary,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            BasicText(
+                text = title,
+                style = typography.h3.copy(
+                    color = if (enabled) colors.inkPrimary else colors.inkMuted
+                )
+            )
+            BasicText(
+                text = subtitle,
+                style = typography.metadata.copy(
+                    color = if (enabled) colors.inkSecondary else colors.inkMuted.copy(alpha = 0.65f)
+                )
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (statusText != null) {
+                BasicText(
+                    text = statusText,
+                    style = typography.metadata.copy(color = statusColor)
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (enabled) colors.inkMuted else colors.inkMuted.copy(alpha = 0.4f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun IosActionRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    accentValue: String,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            BasicText(
+                text = title,
+                style = typography.h3.copy(color = if (enabled) colors.inkPrimary else colors.inkSecondary)
+            )
+            BasicText(
+                text = subtitle,
+                style = typography.metadata.copy(color = colors.inkMuted)
+            )
+        }
+        BasicText(
+            text = accentValue,
+            style = typography.metadata.copy(
+                color = if (enabled) colors.capsuleAccent else colors.inkMuted
+            )
+        )
+    }
+}
+
+@Composable
+private fun IosChoiceChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -771,12 +796,12 @@ private fun StudioPillButton(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) colors.controlSelectedSurface else colors.controlSurface)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                role = Role.Button,
+                role = Role.RadioButton,
                 onClick = onClick
             )
             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -785,50 +810,7 @@ private fun StudioPillButton(
         BasicText(
             text = label,
             style = typography.controlLabel.copy(
-                color = if (selected) colors.onSelectedControlSurface else colors.onControlSurface
-            )
-        )
-    }
-}
-
-@Composable
-private fun StudioActionChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier
-) {
-    val colors = TypecraftTheme.colors
-    val typography = TypecraftTheme.typography
-    val interaction = remember { MutableInteractionSource() }
-
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) colors.controlSelectedSurface else colors.controlSurface.copy(alpha = 0.5f))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick
-            )
-            .padding(horizontal = 8.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) colors.onSelectedControlSurface else colors.inkMuted,
-            modifier = Modifier.size(13.dp)
-        )
-        Box(modifier = Modifier.size(4.dp))
-        BasicText(
-            text = label,
-            style = typography.controlLabel.copy(
-                color = if (enabled) colors.onSelectedControlSurface else colors.inkMuted
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
             )
         )
     }
