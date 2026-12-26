@@ -172,6 +172,7 @@ fun TypewriterMachineDeck(
         val recoilScale = physicsEngine.recoilScaleProvider()
         val strikerThrow = physicsEngine.strikerThrowProvider()
         val rollerAngleRad = physicsEngine.rollerAngleRadProvider()
+        val platenRollerAngleRad = physicsEngine.platenRollerAngleRadProvider()
         val carriageSizeScale = (recoilScale * controls.size).coerceIn(0.65f, 1.55f)
         val lightIntensity = (controls.light * bloom).coerceIn(0f, 1.45f)
 
@@ -199,7 +200,7 @@ fun TypewriterMachineDeck(
             railLeftX = railLeftX,
             railRightX = railRightX,
             railY = railY,
-            rollerAngleRad = rollerAngleRad,
+            platenRollerAngleRad = platenRollerAngleRad,
             colors = colors
         )
 
@@ -398,7 +399,7 @@ private fun DrawScope.drawMachineChassisAndPlaten(
     railLeftX: Float,
     railRightX: Float,
     railY: Float,
-    rollerAngleRad: Float,
+    platenRollerAngleRad: Float,
     colors: TypecraftColorPalette
 ) {
     // Frame housing enveloping the lower typewriter mechanism
@@ -517,8 +518,8 @@ private fun DrawScope.drawMachineChassisAndPlaten(
             size = Size(knobW, knobH),
             cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
         )
-        // Animated horizontal knurl flutes subtly shifting with rollerAngleRad
-        val phaseShift = ((rollerAngleRad * 2f) % 3f + 3f) % 3f
+        // Animated horizontal knurl flutes rotating forward when platen feeds paper upward
+        val phaseShift = ((platenRollerAngleRad * 3.2f) % 3.2f + 3.2f) % 3.2f
         var ky = knobTop + 1.5.dp.toPx() + phaseShift
         while (ky < knobTop + knobH - 1.dp.toPx()) {
             drawLine(
@@ -914,6 +915,7 @@ private fun DrawScope.drawDetailedMechanicalCarriage(
         )
         val dotSpacing = 4.6.dp.toPx()
         val dotGlowAlpha = (0.45f + 0.50f * lightIntensity).coerceIn(0.32f, 0.98f)
+        // Layer 3: Warm glowing custom visual caret rendered strictly in Canvas draw phase
         for (idx in -1..1) {
             val dx = carriageX + idx * dotSpacing
             val center = Offset(dx, cy)
@@ -928,5 +930,96 @@ private fun DrawScope.drawDetailedMechanicalCarriage(
                 center = center
             )
         }
+    }
+}
+
+/**
+ * Layer 3 (Paper Stage): Warm-glowing custom visual caret synced with [TextLayoutResult.getCursorRect]
+ * and striker recoil impulses. Replaces the native yellow system cursor while keeping BasicTextField
+ * IME, selection handles, accessibility, and multi-font metrics completely intact.
+ */
+@Composable
+fun CustomPaperCaretOverlay(
+    physicsEngine: MechanicalPhysicsEngine,
+    isFocusedProvider: () -> Boolean,
+    isSelectionCollapsedProvider: () -> Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = TypecraftTheme.colors
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        if (!isFocusedProvider()) return@Canvas
+
+        val cx = physicsEngine.caretVisualXProvider()
+        val cy = physicsEngine.caretVisualYProvider()
+        val height = physicsEngine.caretVisualHeightProvider().coerceIn(10.dp.toPx(), 56.dp.toPx())
+        val blinkAlpha = physicsEngine.caretBlinkAlphaProvider()
+        val strike = physicsEngine.strikerThrowProvider()
+        val isCollapsed = isSelectionCollapsedProvider()
+
+        val clampedX = cx.coerceIn(1.dp.toPx(), (size.width - 1.dp.toPx()).coerceAtLeast(1.dp.toPx()))
+        val topY = cy.coerceAtLeast(0f)
+        val bottomY = (topY + height).coerceAtMost(size.height.coerceAtLeast(topY + 4f))
+        val effectiveHeight = (bottomY - topY).coerceAtLeast(6.dp.toPx())
+
+        val focusVisibility = if (isCollapsed) 1.0f else 0.45f
+        val strikeBoost = 1.0f + strike.coerceIn(0f, 1.0f) * 0.45f
+        val coreAlpha = (blinkAlpha * focusVisibility).coerceIn(0.18f, 1.0f)
+
+        // Subtle warm studio aura behind custom caret nib
+        val haloCenter = Offset(clampedX, topY + effectiveHeight * 0.5f)
+        val haloRadius = (effectiveHeight * 0.82f * strikeBoost).coerceAtLeast(12.dp.toPx())
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    colors.spotlightCore.copy(alpha = (if (colors.isDark) 0.28f else 0.16f) * coreAlpha),
+                    colors.capsuleAccent.copy(alpha = (if (colors.isDark) 0.14f else 0.08f) * coreAlpha),
+                    Color.Transparent
+                ),
+                center = haloCenter,
+                radius = haloRadius
+            ),
+            radius = haloRadius,
+            center = haloCenter
+        )
+
+        // Subtle horizontal strike-impact tick when typebar strikes platen
+        if (strike > 0.04f) {
+            val wingHalf = (4.5.dp.toPx() * strike).coerceIn(1f, 6.dp.toPx())
+            drawLine(
+                color = colors.capsuleAccent.copy(alpha = (strike * 0.65f).coerceIn(0f, 0.78f)),
+                start = Offset(clampedX - wingHalf, bottomY - 1.5.dp.toPx()),
+                end = Offset(clampedX + wingHalf, bottomY - 1.5.dp.toPx()),
+                strokeWidth = 1.1.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+
+        // Crisp 2dp custom mechanical nib bar + delicate serif cap ticks
+        val nibStroke = 2.0.dp.toPx() * (1f + strike * 0.18f)
+        val nibColor = colors.caretColor.copy(alpha = coreAlpha)
+        drawLine(
+            color = nibColor,
+            start = Offset(clampedX, topY + 1.dp.toPx()),
+            end = Offset(clampedX, bottomY - 1.dp.toPx()),
+            strokeWidth = nibStroke,
+            cap = StrokeCap.Round
+        )
+
+        val capHalf = 2.1.dp.toPx()
+        drawLine(
+            color = nibColor.copy(alpha = coreAlpha * 0.78f),
+            start = Offset(clampedX - capHalf, topY + 1.dp.toPx()),
+            end = Offset(clampedX + capHalf, topY + 1.dp.toPx()),
+            strokeWidth = 1.0.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = nibColor.copy(alpha = coreAlpha * 0.78f),
+            start = Offset(clampedX - capHalf, bottomY - 1.dp.toPx()),
+            end = Offset(clampedX + capHalf, bottomY - 1.dp.toPx()),
+            strokeWidth = 1.0.dp.toPx(),
+            cap = StrokeCap.Round
+        )
     }
 }

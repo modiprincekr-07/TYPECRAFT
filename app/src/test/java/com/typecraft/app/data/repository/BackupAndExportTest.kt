@@ -14,6 +14,7 @@ import com.typecraft.app.engine.editor.InlineStyleType
 import com.typecraft.app.engine.editor.RichDocumentData
 import com.typecraft.app.engine.editor.RichHeadingSpan
 import com.typecraft.app.engine.editor.RichInlineSpan
+import com.typecraft.app.ui.theme.TypecraftFonts
 import com.typecraft.app.ui.theme.buildTypecraftTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -120,7 +121,7 @@ class BackupAndExportTest {
             variant = TypecraftFontVariant.CRISP_TECHNICAL,
             fontScale = 5.0f
         )
-        assertEquals(FontFamily.Monospace, techClamped.body.fontFamily)
+        assertEquals(TypecraftFonts.IbmPlexMono, techClamped.body.fontFamily)
         assertEquals(FontWeight.Medium, techClamped.body.fontWeight)
         assertEquals(15f * 1.35f, techClamped.body.fontSize.value, 0.05f)
 

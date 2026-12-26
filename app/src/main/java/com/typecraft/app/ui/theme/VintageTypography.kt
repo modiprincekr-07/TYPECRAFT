@@ -3,22 +3,49 @@ package com.typecraft.app.ui.theme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.typecraft.app.R
 import com.typecraft.app.data.local.StudioPreferences
 import com.typecraft.app.data.local.TypecraftFontVariant
 
 /**
- * Authentic typewriter font pairing anchored on monospace mechanics with warm editorial serif subtitles.
+ * Local bundled typewriter and instrument typography families (100% offline TTF resources).
+ * Editor surfaces favor authentic mechanical monospace typefaces; UI navigation and numeric
+ * telemetry remain cleanly readable with IBM Plex Mono.
  */
 object TypecraftFonts {
-    val Typewriter: FontFamily = FontFamily.Monospace
+    val CourierPrime: FontFamily = FontFamily(
+        Font(resId = R.font.courier_prime_regular, weight = FontWeight.Normal),
+        Font(resId = R.font.courier_prime_bold, weight = FontWeight.Medium),
+        Font(resId = R.font.courier_prime_bold, weight = FontWeight.SemiBold),
+        Font(resId = R.font.courier_prime_bold, weight = FontWeight.Bold),
+        Font(resId = R.font.courier_prime_italic, weight = FontWeight.Normal, style = FontStyle.Italic),
+        Font(resId = R.font.courier_prime_bold_italic, weight = FontWeight.Bold, style = FontStyle.Italic)
+    )
+
+    val IbmPlexMono: FontFamily = FontFamily(
+        Font(resId = R.font.ibm_plex_mono_regular, weight = FontWeight.Normal),
+        Font(resId = R.font.ibm_plex_mono_medium, weight = FontWeight.Medium),
+        Font(resId = R.font.ibm_plex_mono_medium, weight = FontWeight.SemiBold),
+        Font(resId = R.font.ibm_plex_mono_medium, weight = FontWeight.Bold)
+    )
+
+    val SpecialElite: FontFamily = FontFamily(
+        Font(resId = R.font.special_elite_regular, weight = FontWeight.Normal),
+        Font(resId = R.font.special_elite_regular, weight = FontWeight.SemiBold),
+        Font(resId = R.font.special_elite_regular, weight = FontWeight.Bold)
+    )
+
+    val Typewriter: FontFamily = CourierPrime
     val EditorialSerif: FontFamily = FontFamily.Serif
 }
 
 /**
- * Complete typographic scale for TYPECRAFT editorial writing and mechanical instrument readouts.
+ * Complete typographic scale for TYPECRAFT receipt writing and studio hardware controls.
  */
 @Immutable
 data class TypecraftTypography(
@@ -56,8 +83,13 @@ fun buildTypecraftTypography(
         StudioPreferences.MAX_FONT_SCALE
     )
     val primaryFamily = when (variant) {
-        TypecraftFontVariant.CLASSIC_TYPEWRITER,
-        TypecraftFontVariant.CRISP_TECHNICAL -> TypecraftFonts.Typewriter
+        TypecraftFontVariant.CLASSIC_TYPEWRITER -> TypecraftFonts.CourierPrime
+        TypecraftFontVariant.CRISP_TECHNICAL -> TypecraftFonts.IbmPlexMono
+        TypecraftFontVariant.EDITORIAL_SERIF -> TypecraftFonts.EditorialSerif
+    }
+    val subtitleFamily = when (variant) {
+        TypecraftFontVariant.CLASSIC_TYPEWRITER -> TypecraftFonts.CourierPrime
+        TypecraftFontVariant.CRISP_TECHNICAL -> TypecraftFonts.IbmPlexMono
         TypecraftFontVariant.EDITORIAL_SERIF -> TypecraftFonts.EditorialSerif
     }
     val bodyWeight = when (variant) {
@@ -73,63 +105,68 @@ fun buildTypecraftTypography(
 
     return TypecraftTypography(
         title = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = (26f * safeScale).sp,
-            lineHeight = (34f * safeScale).sp,
-            letterSpacing = (-0.4f + trackingDelta).sp
+            fontFamily = if (variant == TypecraftFontVariant.CLASSIC_TYPEWRITER) {
+                TypecraftFonts.SpecialElite
+            } else {
+                primaryFamily
+            },
+            fontWeight = FontWeight.Normal,
+            fontSize = (24f * safeScale).sp,
+            lineHeight = (32f * safeScale).sp,
+            letterSpacing = (0.1f + trackingDelta).sp
         ),
         subtitle = TextStyle(
-            fontFamily = TypecraftFonts.EditorialSerif,
+            fontFamily = subtitleFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = (15f * safeScale).sp,
-            lineHeight = (22f * safeScale).sp,
-            letterSpacing = (0.2f + trackingDelta).sp
+            fontStyle = FontStyle.Italic,
+            fontSize = (14.5f * safeScale).sp,
+            lineHeight = (21f * safeScale).sp,
+            letterSpacing = (0.1f + trackingDelta).sp
         ),
         h1 = TextStyle(
             fontFamily = primaryFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = (21f * safeScale).sp,
-            lineHeight = (29f * safeScale).sp,
-            letterSpacing = (-0.2f + trackingDelta).sp
+            fontWeight = FontWeight.Bold,
+            fontSize = (20f * safeScale).sp,
+            lineHeight = (28f * safeScale).sp,
+            letterSpacing = (-0.1f + trackingDelta).sp
         ),
         h2 = TextStyle(
             fontFamily = primaryFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = (18f * safeScale).sp,
-            lineHeight = (25f * safeScale).sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = (17.5f * safeScale).sp,
+            lineHeight = (24.5f * safeScale).sp,
             letterSpacing = trackingDelta.sp
         ),
         h3 = TextStyle(
             fontFamily = primaryFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = (15f * safeScale).sp,
-            lineHeight = (21f * safeScale).sp,
-            letterSpacing = (0.2f + trackingDelta).sp
+            fontWeight = FontWeight.SemiBold,
+            fontSize = (15.5f * safeScale).sp,
+            lineHeight = (22f * safeScale).sp,
+            letterSpacing = (0.15f + trackingDelta).sp
         ),
         body = TextStyle(
             fontFamily = primaryFamily,
             fontWeight = bodyWeight,
             fontSize = (15f * safeScale).sp,
-            lineHeight = (24f * safeScale).sp,
-            letterSpacing = (0.15f + trackingDelta).sp
+            lineHeight = (23.5f * safeScale).sp,
+            letterSpacing = (0.1f + trackingDelta).sp
         ),
         metadata = TextStyle(
-            fontFamily = TypecraftFonts.Typewriter,
+            fontFamily = TypecraftFonts.IbmPlexMono,
             fontWeight = FontWeight.Medium,
             fontSize = 11.sp,
             lineHeight = 16.sp,
-            letterSpacing = 1.1.sp
+            letterSpacing = 1.0.sp
         ),
         controlLabel = TextStyle(
-            fontFamily = TypecraftFonts.Typewriter,
+            fontFamily = TypecraftFonts.IbmPlexMono,
             fontWeight = FontWeight.SemiBold,
             fontSize = 10.sp,
             lineHeight = 14.sp,
-            letterSpacing = 1.4.sp
+            letterSpacing = 1.25.sp
         ),
         numericValue = TextStyle(
-            fontFamily = TypecraftFonts.Typewriter,
+            fontFamily = TypecraftFonts.IbmPlexMono,
             fontWeight = FontWeight.Medium,
             fontSize = 11.sp,
             lineHeight = 14.sp,

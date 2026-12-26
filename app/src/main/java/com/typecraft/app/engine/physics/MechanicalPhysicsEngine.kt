@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.typecraft.app.engine.editor.TypewriterInputEvent
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -44,6 +46,15 @@ class MechanicalPhysicsEngine(
     private val recoilScaleAnim = Animatable(1f)
     private val strikerThrowAnim = Animatable(0f)
 
+    // Progressive upward paper-feed & platen roller rotation
+    private val paperFeedOffsetYAnim = Animatable(0f)
+    private val platenFeedAngleRadAnim = Animatable(0f)
+
+    // Custom visual caret coordinates decoupled from system cursor (driven strictly by TextLayoutResult)
+    private val caretVisualXAnim = Animatable(0f)
+    private val caretVisualYAnim = Animatable(0f)
+    private val caretVisualHeightAnim = Animatable(24f)
+
     @Volatile
     var tuning: MechanicalTuningParams = initialTuning.clamped()
         private set
@@ -57,14 +68,20 @@ class MechanicalPhysicsEngine(
         private set
 
     private var hasInitialAnchor = false
+    private var hasInitialCaretAnchor = false
     private var lastTargetX = 0f
     private var lastTargetY = 0f
 
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
+    private var caretIdleSeconds = 0f
     private var prevCapsuleX = 0f
     private var prevVelocityX = 0f
     private var lastBloomTarget = 1f
+    private var platenTargetAngleRad = 0f
+
+    @Volatile
+    private var caretBlinkAlpha = 1f
 
     @Volatile
     private var liveVelocityX = 0f
@@ -93,6 +110,13 @@ class MechanicalPhysicsEngine(
     val strikerThrowProvider: () -> Float = { strikerThrowAnim.value.coerceIn(0f, 1.15f) }
     // Derived proportional roller rotation angle (radians) so carriage bearings visibly spin as it travels
     val rollerAngleRadProvider: () -> Float = { capsuleXAnim.value * 0.095f }
+    val paperFeedOffsetYProvider: () -> Float = { paperFeedOffsetYAnim.value }
+    val platenRollerAngleRadProvider: () -> Float = { platenFeedAngleRadAnim.value }
+
+    val caretVisualXProvider: () -> Float = { caretVisualXAnim.value }
+    val caretVisualYProvider: () -> Float = { caretVisualYAnim.value }
+    val caretVisualHeightProvider: () -> Float = { caretVisualHeightAnim.value.coerceAtLeast(12f) }
+    val caretBlinkAlphaProvider: () -> Float = { caretBlinkAlpha }
 
     fun updateTuning(params: MechanicalTuningParams) {
         tuning = params.clamped()
@@ -242,6 +266,123 @@ class MechanicalPhysicsEngine(
     }
 
     /**
+     * Synchronizes committed input events with differentiated mechanical sequences
+     * (char insert, spacebar, reverse backspace, newline bell + paper feed, selection swap, or paste).
+     */
+    fun triggerMechanicalInputEvent(
+        event: TypewriterInputEvent,
+        triggerHaptic: Boolean = true
+    ) {
+        when (event) {
+            TypewriterInputEvent.NONE -> return
+            TypewriterInputEvent.CHAR_INSERT -> triggerKeystrokeRecoil(
+                isDelete = false,
+                triggerHaptic = triggerHaptic
+            )
+            TypewriterInputEvent.SELECTION_REPLACEMENT -> triggerKeystrokeRecoilWithScale(
+                isDelete = false,
+                impulseScale = 0.72f,
+                emitSparks = true,
+                triggerHaptic = triggerHaptic
+            )
+            TypewriterInputEvent.SPACE -> triggerKeystrokeRecoilWithScale(
+                isDelete = false,
+                impulseScale = 0.58f,
+                emitSparks = false,
+                triggerHaptic = triggerHaptic
+            )
+            TypewriterInputEvent.BACKSPACE -> triggerKeystrokeRecoil(
+                isDelete = true,
+                triggerHaptic = triggerHaptic
+            )
+            TypewriterInputEvent.ENTER -> {
+                triggerKeystrokeRecoilWithScale(
+                    isDelete = false,
+                    impulseScale = 0.90f,
+                    emitSparks = true,
+                    triggerHaptic = triggerHaptic
+                )
+                triggerPaperFeedPulse(lineStepFraction = 1.0f)
+            }
+            TypewriterInputEvent.BULK_PASTE -> {
+                // Bulk insert: gentle platen weight settle, zero per-character striker/spark spam
+                caretIdleSeconds = 0f
+                caretBlinkAlpha = 1f
+                if (!reducedMotion) {
+                    scope.launch {
+                        recoilOffsetYAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = SpringProfiles.RecoilOffsetY,
+                            initialVelocity = 95f
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Drives smooth progressive upward platen paper-feed motion and roller rotation on Enter/line wrap.
+     */
+    fun triggerPaperFeedPulse(lineStepFraction: Float = 1.0f) {
+        val safeLines = lineStepFraction.coerceIn(0.25f, 2.0f)
+        val isReduced = reducedMotion
+        platenTargetAngleRad += (0.55f * safeLines)
+        scope.launch {
+            platenFeedAngleRadAnim.animateTo(
+                targetValue = platenTargetAngleRad,
+                animationSpec = if (isReduced) SpringProfiles.ReducedMotionTrack else SpringProfiles.CarriageReturnY
+            )
+        }
+        if (!isReduced) {
+            scope.launch {
+                paperFeedOffsetYAnim.snapTo(14f * safeLines)
+                paperFeedOffsetYAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = SpringProfiles.CarriageReturnY
+                )
+            }
+        }
+    }
+
+    /**
+     * Updates the custom glowing paper caret inside the scrolled text box using exact
+     * [TextLayoutResult.getCursorRect] geometry.
+     */
+    fun updateVisualCaret(
+        targetX: Float,
+        targetY: Float,
+        lineHeightPx: Float,
+        instant: Boolean = false
+    ) {
+        caretIdleSeconds = 0f
+        caretBlinkAlpha = 1f
+        val safeH = lineHeightPx.coerceAtLeast(12f)
+        if (!hasInitialCaretAnchor || instant) {
+            hasInitialCaretAnchor = true
+            scope.launch {
+                caretVisualXAnim.snapTo(targetX)
+                caretVisualYAnim.snapTo(targetY)
+                caretVisualHeightAnim.snapTo(safeH)
+            }
+            return
+        }
+        val moveSpec = if (reducedMotion) {
+            SpringProfiles.ReducedMotionTrack
+        } else {
+            SpringProfiles.tunedSpring(
+                baseStiffness = 2200f,
+                baseDamping = 0.88f,
+                bounceMultiplier = tuning.bounce,
+                stiffnessMultiplier = tuning.stiffnessMultiplier
+            )
+        }
+        scope.launch { caretVisualXAnim.animateTo(targetX, animationSpec = moveSpec) }
+        scope.launch { caretVisualYAnim.animateTo(targetY, animationSpec = moveSpec) }
+        scope.launch { caretVisualHeightAnim.animateTo(safeH, animationSpec = moveSpec) }
+    }
+
+    /**
      * Triggers a physical striker recoil impulse on capsule offset, mechanical tilt (±1.5°),
      * scale compression, impact particles, and optional crisp haptic feedback.
      */
@@ -249,6 +390,22 @@ class MechanicalPhysicsEngine(
         isDelete: Boolean = false,
         triggerHaptic: Boolean = true
     ) {
+        triggerKeystrokeRecoilWithScale(
+            isDelete = isDelete,
+            impulseScale = 1.0f,
+            emitSparks = true,
+            triggerHaptic = triggerHaptic
+        )
+    }
+
+    private fun triggerKeystrokeRecoilWithScale(
+        isDelete: Boolean,
+        impulseScale: Float,
+        emitSparks: Boolean,
+        triggerHaptic: Boolean
+    ) {
+        caretIdleSeconds = 0f
+        caretBlinkAlpha = 1f
         if (triggerHaptic && hapticsEnabled) {
             hapticFeedback?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onHapticTrigger?.invoke(isDelete)
@@ -256,7 +413,8 @@ class MechanicalPhysicsEngine(
 
         val currentTuning = tuning
         val isReduced = reducedMotion
-        val amplitudeScale = if (isReduced) 0.16f else currentTuning.bounce.coerceIn(0.35f, 1.5f)
+        val amplitudeScale = (if (isReduced) 0.16f else currentTuning.bounce.coerceIn(0.35f, 1.5f)) *
+            impulseScale.coerceIn(0.25f, 1.4f)
 
         val offsetYSpec = if (isReduced) {
             SpringProfiles.ReducedMotionTrack
@@ -285,7 +443,7 @@ class MechanicalPhysicsEngine(
         val offsetImpulseVel = (if (isDelete) 210f else 340f) * amplitudeScale
         val tiltImpulseVel = if (isReduced) 0f else (if (isDelete) -32f else 26f) * amplitudeScale
         val scaleImpulseVel = (if (isDelete) -1.0f else -1.55f) * amplitudeScale
-        val strikerSwingVel = if (isReduced) 4f else (if (isDelete) 10f else 24f) * amplitudeScale.coerceIn(0.5f, 1.4f)
+        val strikerSwingVel = if (isReduced) 4f else (if (isDelete) 10f else 24f) * amplitudeScale.coerceIn(0.4f, 1.4f)
 
         scope.launch {
             recoilOffsetYAnim.animateTo(
@@ -316,15 +474,17 @@ class MechanicalPhysicsEngine(
             )
         }
 
-        particleSystem.emitSparks(
-            originX = capsuleXAnim.value,
-            originY = capsuleYAnim.value,
-            carriageVelocityX = liveVelocityX,
-            isDelete = isDelete,
-            isCarriageReturn = false,
-            intensity = currentTuning.sparkIntensity,
-            reducedMotion = isReduced
-        )
+        if (emitSparks) {
+            particleSystem.emitSparks(
+                originX = capsuleXAnim.value,
+                originY = capsuleYAnim.value,
+                carriageVelocityX = liveVelocityX,
+                isDelete = isDelete,
+                isCarriageReturn = false,
+                intensity = currentTuning.sparkIntensity * impulseScale.coerceIn(0.3f, 1.2f),
+                reducedMotion = isReduced
+            )
+        }
     }
 
     /**
@@ -348,6 +508,14 @@ class MechanicalPhysicsEngine(
         if (dt <= 0f) return
 
         elapsedSeconds += dt
+        caretIdleSeconds += dt
+
+        caretBlinkAlpha = if (caretIdleSeconds < 0.65f) {
+            1.0f
+        } else {
+            val phase = (caretIdleSeconds - 0.65f) * 3.1f
+            0.38f + 0.62f * (0.5f + 0.5f * cos(phase))
+        }
 
         val currentX = capsuleXAnim.value
         val animVelocityX = capsuleXAnim.velocity

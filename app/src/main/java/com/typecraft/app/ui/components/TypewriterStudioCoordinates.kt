@@ -27,7 +27,7 @@ enum class TypewriterStudioLayer(val order: Int) {
  */
 object TypewriterStudioCoordinates {
 
-    const val PAPER_WIDTH_FRACTION = 0.90f
+    const val PAPER_WIDTH_FRACTION = 0.82f
 
     /**
      * Dynamically scales the lower miniature typewriter deck height relative to post-inset

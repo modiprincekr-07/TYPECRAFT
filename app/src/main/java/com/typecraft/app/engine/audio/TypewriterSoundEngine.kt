@@ -5,6 +5,8 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import androidx.compose.ui.text.input.TextFieldValue
+import com.typecraft.app.engine.editor.CaretTracker
+import com.typecraft.app.engine.editor.TypewriterInputEvent
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.PI
@@ -160,34 +162,15 @@ object TypewriterSoundInputClassifier {
         previous: TextFieldValue,
         incoming: TextFieldValue
     ): TypewriterSoundType? {
-        val oldText = previous.text
-        val newText = incoming.text
-        if (oldText == newText) return null
-
-        val delta = newText.length - oldText.length
-        // Suppress bulk paste or large autocorrect substitutions
-        if (abs(delta) > 2) return null
-
-        if (delta < 0) {
-            return TypewriterSoundType.BACKSPACE
+        return when (CaretTracker.classifyInputEvent(previous, incoming)) {
+            TypewriterInputEvent.CHAR_INSERT,
+            TypewriterInputEvent.SELECTION_REPLACEMENT -> TypewriterSoundType.KEY_CLICK
+            TypewriterInputEvent.SPACE -> TypewriterSoundType.SPACEBAR
+            TypewriterInputEvent.BACKSPACE -> TypewriterSoundType.BACKSPACE
+            TypewriterInputEvent.ENTER -> TypewriterSoundType.NEWLINE_BELL
+            TypewriterInputEvent.BULK_PASTE,
+            TypewriterInputEvent.NONE -> null
         }
-
-        if (delta == 1) {
-            val minLen = minOf(oldText.length, newText.length)
-            var prefix = 0
-            while (prefix < minLen && oldText[prefix] == newText[prefix]) {
-                prefix++
-            }
-            val insertedChar = newText.getOrNull(prefix) ?: return null
-            return when (insertedChar) {
-                '\n' -> TypewriterSoundType.NEWLINE_BELL
-                ' ' -> TypewriterSoundType.SPACEBAR
-                else -> TypewriterSoundType.KEY_CLICK
-            }
-        }
-
-        // delta == 2 only happens rarely on dead-key / punctuation pair; treat as soft click unless whitespace
-        return TypewriterSoundType.KEY_CLICK
     }
 }
 
