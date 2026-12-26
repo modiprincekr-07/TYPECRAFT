@@ -113,12 +113,11 @@ internal fun VintageNoteActionsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(colors.surfaceElevated)
-                .border(1.dp, colors.hairlineBorder, RoundedCornerShape(14.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -196,7 +195,6 @@ internal fun VintageNoteActionsDialog(
                     }
                 )
 
-                // Category Assignment
                 BasicText(
                     text = "CATEGORY SHELF",
                     style = typography.controlLabel.copy(color = colors.inkSecondary)
@@ -220,7 +218,6 @@ internal fun VintageNoteActionsDialog(
                     }
                 }
 
-                // Multi-Label Assignment
                 if (labels.isNotEmpty()) {
                     BasicText(
                         text = "LABELS (MULTI-SELECT)",
@@ -276,9 +273,9 @@ internal fun VintageConfirmDeleteDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(colors.surfaceElevated)
-                .border(1.dp, colors.dangerInk.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                .border(1.dp, colors.dangerInk.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -304,14 +301,13 @@ internal fun VintageConfirmDeleteDialog(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.dangerInk.copy(alpha = 0.16f))
-                        .border(1.dp, colors.dangerInk, RoundedCornerShape(8.dp))
+                        .background(colors.dangerInk)
                         .clickable(role = Role.Button, onClick = onConfirmDelete)
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     BasicText(
                         text = "DELETE",
-                        style = typography.controlLabel.copy(color = colors.dangerInk)
+                        style = typography.controlLabel.copy(color = colors.onDarkControlInk)
                     )
                 }
             }
@@ -340,11 +336,10 @@ internal fun VintageCategoryManagerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(colors.surfaceElevated)
-                .border(1.dp, colors.hairlineBorder, RoundedCornerShape(14.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -392,19 +387,14 @@ internal fun VintageCategoryManagerDialog(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(RoundedCornerShape(7.dp))
-                            .background(if (active) colors.capsuleBody else colors.railMetalBase)
-                            .border(
-                                1.dp,
-                                if (active) colors.capsuleAccent else colors.hairlineBorder,
-                                RoundedCornerShape(7.dp)
-                            )
+                            .background(if (active) colors.controlSelectedSurface else colors.controlSurface)
                             .clickable(role = Role.RadioButton) { selectedIcon = key },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = categoryIconFor(key),
                             contentDescription = key,
-                            tint = if (active) colors.capsuleAccent else colors.inkSecondary,
+                            tint = if (active) colors.onSelectedControlSurface else colors.onControlSurface,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -417,10 +407,12 @@ internal fun VintageCategoryManagerDialog(
                             .size(18.dp)
                             .clip(CircleShape)
                             .background(parseHexColorOrFallback(hex, colors.capsuleAccent))
-                            .border(
-                                width = if (active) 2.dp else 1.dp,
-                                color = if (active) colors.inkPrimary else colors.hairlineBorder,
-                                shape = CircleShape
+                            .then(
+                                if (active) {
+                                    Modifier.border(2.dp, colors.inkPrimary, CircleShape)
+                                } else {
+                                    Modifier
+                                }
                             )
                             .clickable(role = Role.RadioButton) { selectedColor = hex }
                     )
@@ -431,10 +423,9 @@ internal fun VintageCategoryManagerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.backgroundSecondary.copy(alpha = 0.6f))
-                        .border(1.dp, colors.hairlineBorder, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(colors.backgroundSecondary.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -513,11 +504,10 @@ internal fun VintageLabelManagerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(colors.surfaceElevated)
-                .border(1.dp, colors.hairlineBorder, RoundedCornerShape(14.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -559,10 +549,9 @@ internal fun VintageLabelManagerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.backgroundSecondary.copy(alpha = 0.6f))
-                        .border(1.dp, colors.hairlineBorder, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(colors.backgroundSecondary.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -628,22 +617,19 @@ private fun ActionRowItem(
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
     val interaction = remember { MutableInteractionSource() }
+    val bg = if (active) colors.controlSelectedSurface else colors.controlSurface.copy(alpha = 0.72f)
     val fg = when {
         danger -> colors.dangerInk
-        active || accent -> colors.capsuleAccent
+        active -> colors.onSelectedControlSurface
+        accent -> colors.capsuleAccent
         else -> colors.inkPrimary
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.backgroundSecondary.copy(alpha = 0.5f))
-            .border(
-                width = 1.dp,
-                color = if (active) colors.capsuleAccent.copy(alpha = 0.7f) else colors.hairlineBorder.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(8.dp)
-            )
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -681,19 +667,14 @@ internal fun VintageSelectChip(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) colors.capsuleBody else colors.railMetalBase.copy(alpha = 0.75f))
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.capsuleAccent else colors.hairlineBorder,
-                shape = RoundedCornerShape(999.dp)
-            )
+            .background(if (selected) colors.controlSelectedSurface else colors.controlSurface)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -708,7 +689,7 @@ internal fun VintageSelectChip(
         BasicText(
             text = label,
             style = typography.controlLabel.copy(
-                color = if (selected) colors.capsuleAccent else colors.inkSecondary
+                color = if (selected) colors.onSelectedControlSurface else colors.onControlSurface
             )
         )
     }
@@ -727,7 +708,6 @@ private fun VintageInlineTextBox(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(colors.surfaceInset)
-            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(8.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         BasicTextField(
@@ -755,17 +735,16 @@ private fun VintageIconCloseButton(onClick: () -> Unit) {
     val colors = TypecraftTheme.colors
     Box(
         modifier = Modifier
-            .size(26.dp)
+            .size(28.dp)
             .clip(CircleShape)
-            .background(colors.railMetalBase)
-            .border(1.dp, colors.hairlineBorder, CircleShape)
+            .background(colors.controlSurface)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.Close,
             contentDescription = "Close",
-            tint = colors.inkSecondary,
+            tint = colors.onControlSurface,
             modifier = Modifier.size(14.dp)
         )
     }

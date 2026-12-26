@@ -374,6 +374,29 @@ class MechanicalPhysicsEngine(
         )
     }
 
+    fun drawWebFilaments(
+        drawScope: DrawScope,
+        railLeftX: Float,
+        railRightX: Float,
+        railY: Float,
+        strandColor: Color,
+        isDarkTheme: Boolean
+    ) {
+        particleSystem.drawWebFilaments(
+            drawScope = drawScope,
+            railLeftX = railLeftX,
+            railRightX = railRightX,
+            railY = railY,
+            carriageX = capsuleXAnim.value,
+            carriageY = capsuleYAnim.value + recoilOffsetYAnim.value,
+            spotlightX = spotlightXAnim.value,
+            bloomMultiplier = spotlightBloomAnim.value,
+            strandColor = strandColor,
+            isDarkTheme = isDarkTheme,
+            reducedMotion = reducedMotion
+        )
+    }
+
     /**
      * Renders spotlight-illuminated dust motes and striker sparks inside a Compose Canvas.
      */

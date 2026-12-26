@@ -96,6 +96,8 @@ data class StudioPreferences(
     val fontScale: Float = 1.0f,
     val defaultCategoryId: Long? = null,
     val hapticsEnabled: Boolean = true,
+    val soundEnabled: Boolean = true,
+    val soundVolume: Float = 0.75f,
     val physicsPreset: PhysicsFeelPreset = PhysicsFeelPreset.CRISP_ESCAPEMENT,
     val reducedMotion: Boolean = false
 ) {
@@ -116,6 +118,8 @@ class StudioSettingsDataStore(private val context: Context) {
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val DEFAULT_CATEGORY_ID = longPreferencesKey("default_category_id")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val SOUND_VOLUME = floatPreferencesKey("sound_volume")
         val PHYSICS_PRESET = stringPreferencesKey("physics_preset")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
     }
@@ -137,6 +141,8 @@ class StudioSettingsDataStore(private val context: Context) {
                 ),
                 defaultCategoryId = prefs[Keys.DEFAULT_CATEGORY_ID]?.takeIf { it > 0L },
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+                soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
+                soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.75f).coerceIn(0f, 1f),
                 physicsPreset = PhysicsFeelPreset.fromStorageKey(prefs[Keys.PHYSICS_PRESET]),
                 reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false
             )
@@ -168,6 +174,18 @@ class StudioSettingsDataStore(private val context: Context) {
     suspend fun setHapticsEnabled(enabled: Boolean) {
         context.studioSettingsDataStore.edit { prefs ->
             prefs[Keys.HAPTICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        context.studioSettingsDataStore.edit { prefs ->
+            prefs[Keys.SOUND_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSoundVolume(volume: Float) {
+        context.studioSettingsDataStore.edit { prefs ->
+            prefs[Keys.SOUND_VOLUME] = volume.coerceIn(0f, 1f)
         }
     }
 

@@ -10,6 +10,7 @@ import com.typecraft.app.data.local.TypecraftDatabase
 import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.data.repository.PinnedNotificationSync
 import com.typecraft.app.data.repository.SettingsRepository
+import com.typecraft.app.engine.audio.TypewriterSoundEngine
 import com.typecraft.app.notifications.PinnedNoteNotificationManager
 import com.typecraft.app.ui.theme.ThemeManager
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,13 @@ class TypecraftApplication : Application() {
 
     val database: TypecraftDatabase by lazy {
         TypecraftDatabase.getInstance(applicationContext)
+    }
+
+    val soundEngine: TypewriterSoundEngine by lazy {
+        TypewriterSoundEngine(
+            context = applicationContext,
+            scope = applicationScope
+        )
     }
 
     private val notificationSync = object : PinnedNotificationSync {
@@ -89,5 +97,7 @@ class TypecraftApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         PinnedNoteNotificationManager.ensureChannel(this)
+        // Warm up synthesized mechanical SoundPool samples asynchronously
+        soundEngine
     }
 }

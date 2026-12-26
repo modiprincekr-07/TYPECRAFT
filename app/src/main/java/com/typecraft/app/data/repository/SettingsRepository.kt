@@ -39,6 +39,12 @@ class SettingsRepository(
     suspend fun setHapticsEnabled(enabled: Boolean) =
         studioSettingsDataStore.setHapticsEnabled(enabled)
 
+    suspend fun setSoundEnabled(enabled: Boolean) =
+        studioSettingsDataStore.setSoundEnabled(enabled)
+
+    suspend fun setSoundVolume(volume: Float) =
+        studioSettingsDataStore.setSoundVolume(volume)
+
     suspend fun setPhysicsPreset(preset: PhysicsFeelPreset) =
         studioSettingsDataStore.setPhysicsPreset(preset)
 

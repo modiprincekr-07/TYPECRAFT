@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -72,8 +73,8 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
- * Page 2 (Swipe Right from Editor): Vintage Mechanical Notes Library with Room-backed search,
- * quick filters, Category & multi-Label management, sorting, Grid/List toggle, and note actions.
+ * Page 2 (Swipe Right from Editor): Borderless Vintage Mechanical Notes Library with
+ * Room-backed search, quick filters, Category & multi-Label management, sorting, and Grid/List view.
  */
 @Composable
 fun LibraryScreen(
@@ -128,10 +129,9 @@ fun LibraryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Header + Prominent "+ NEW NOTE" button + Grid/List toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -152,13 +152,11 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Grid / List Toggle
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(colors.railMetalBase)
-                        .border(1.dp, colors.railMetalHighlight.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                        .background(colors.controlSurface)
                         .clickable(role = Role.Switch) {
                             queryState = queryState.copy(isGridLayout = !queryState.isGridLayout)
                         }
@@ -178,17 +176,16 @@ fun LibraryScreen(
                             Icons.Rounded.GridView
                         },
                         contentDescription = null,
-                        tint = colors.inkPrimary,
+                        tint = colors.onControlSurface,
                         modifier = Modifier.size(16.dp)
                     )
                 }
 
-                // Prominent "+ NEW NOTE" mechanical action
+                // Prominent "+ NEW NOTE" button with guaranteed light-on-dark contrast
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
-                        .background(colors.capsuleBody)
-                        .border(1.dp, colors.capsuleAccent, RoundedCornerShape(9.dp))
+                        .background(colors.controlSelectedSurface)
                         .clickable(role = Role.Button, onClick = onCreateNewNote)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -197,25 +194,24 @@ fun LibraryScreen(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = colors.capsuleAccent,
+                        tint = colors.onSelectedControlSurface,
                         modifier = Modifier.size(15.dp)
                     )
                     BasicText(
                         text = "NEW NOTE",
-                        style = typography.controlLabel.copy(color = colors.inkPrimary)
+                        style = typography.controlLabel.copy(color = colors.onSelectedControlSurface)
                     )
                 }
             }
         }
 
-        // Recessed Search Tray
+        // Recessed Search Tray (no harsh outline)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.surfaceInset)
-                .border(1.dp, colors.hairlineBorder, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -235,7 +231,7 @@ fun LibraryScreen(
                 decorationBox = { inner ->
                     if (queryState.searchQuery.isEmpty()) {
                         BasicText(
-                            text = "Search title, subtitle, or body...",
+                            text = "Search title, subtitle, or ink...",
                             style = typography.body.copy(color = colors.inkMuted)
                         )
                     }
@@ -277,18 +273,16 @@ fun LibraryScreen(
                 }
             }
 
-            // Sort cycle button
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.railMetalBase)
-                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(8.dp))
+                    .background(colors.controlSurface)
                     .clickable(role = Role.Button) {
                         val entries = LibrarySortOrder.entries
                         val nextSort = entries[(queryState.sortOrder.ordinal + 1) % entries.size]
                         queryState = queryState.copy(sortOrder = nextSort)
                     }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -300,7 +294,7 @@ fun LibraryScreen(
                 )
                 BasicText(
                     text = queryState.sortOrder.label,
-                    style = typography.controlLabel.copy(color = colors.inkPrimary)
+                    style = typography.controlLabel.copy(color = colors.onControlSurface)
                 )
             }
         }
@@ -366,15 +360,13 @@ fun LibraryScreen(
             )
         }
 
-        // Notes List / Grid
         if (displayedNotes.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceElevated.copy(alpha = 0.52f))
-                    .border(1.dp, colors.hairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceElevated.copy(alpha = 0.72f))
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -441,7 +433,6 @@ fun LibraryScreen(
         }
     }
 
-    // Note Actions Dialog
     if (actionTargetItem != null && notesRepository != null) {
         VintageNoteActionsDialog(
             item = actionTargetItem,
@@ -496,7 +487,6 @@ fun LibraryScreen(
         )
     }
 
-    // Permanent Delete Confirmation Dialog
     val pendingDelete = deleteConfirmTarget
     if (pendingDelete != null && notesRepository != null) {
         VintageConfirmDeleteDialog(
@@ -511,7 +501,6 @@ fun LibraryScreen(
         )
     }
 
-    // Category Manager Dialog
     if (showCategoryManager && notesRepository != null) {
         VintageCategoryManagerDialog(
             categories = categories,
@@ -531,7 +520,6 @@ fun LibraryScreen(
         )
     }
 
-    // Multi-Label Manager Dialog
     if (showLabelManager && notesRepository != null) {
         VintageLabelManagerDialog(
             labels = labels,
@@ -572,12 +560,20 @@ private fun VintageNoteCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceElevated.copy(alpha = 0.72f))
-            .border(
-                width = 1.dp,
-                color = if (isActiveInEditor) colors.capsuleAccent else colors.hairlineBorder,
-                shape = RoundedCornerShape(12.dp)
+            .shadow(
+                elevation = if (colors.isDark) 6.dp else 3.dp,
+                shape = RoundedCornerShape(13.dp),
+                ambientColor = colors.paperSheetEdgeShadow,
+                spotColor = colors.paperSheetEdgeShadow
+            )
+            .clip(RoundedCornerShape(13.dp))
+            .background(colors.paperSheetPrimary)
+            .then(
+                if (isActiveInEditor) {
+                    Modifier.border(1.dp, colors.capsuleAccent.copy(alpha = 0.7f), RoundedCornerShape(13.dp))
+                } else {
+                    Modifier
+                }
             )
             .combinedClickable(
                 interactionSource = interaction,

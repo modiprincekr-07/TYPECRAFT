@@ -63,12 +63,16 @@ fun MechanicalParameterSlider(
     onReset: () -> Unit,
     hapticsEnabled: Boolean = true,
     onDragActiveChange: (Boolean) -> Unit = {},
+    labelOverride: String? = null,
+    defaultValueOverride: Float? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
     val haptic = LocalHapticFeedback.current
-    val isDefault = abs(value - param.defaultValue) < 0.005f
+    val effectiveDefault = defaultValueOverride ?: param.defaultValue
+    val effectiveLabel = (labelOverride ?: param.label).uppercase(Locale.US)
+    val isDefault = abs(value - effectiveDefault) < 0.005f
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnDragActiveChange by rememberUpdatedState(onDragActiveChange)
     val latestValue by rememberUpdatedState(value)
@@ -81,7 +85,7 @@ fun MechanicalParameterSlider(
     Column(
         modifier = modifier
             .semantics(mergeDescendants = false) {
-                contentDescription = "${param.label} control, value $formattedValue"
+                contentDescription = "$effectiveLabel control, value $formattedValue"
             },
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -91,8 +95,8 @@ fun MechanicalParameterSlider(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BasicText(
-                text = param.label.uppercase(Locale.US),
-                style = typography.controlLabel.copy(color = colors.inkSecondary)
+                text = effectiveLabel,
+                style = typography.controlLabel.copy(color = colors.onControlSurface)
             )
 
             Row(
@@ -226,7 +230,7 @@ fun MechanicalParameterSlider(
             }
 
             // Default detent notch tick
-            val defaultFraction = ((param.defaultValue - param.min) / (param.max - param.min)).coerceIn(0f, 1f)
+            val defaultFraction = ((effectiveDefault - param.min) / (param.max - param.min)).coerceIn(0f, 1f)
             val defaultTickX = knobWidth * 0.5f + defaultFraction * usableWidth
             drawLine(
                 color = colors.inkMuted.copy(alpha = 0.5f),

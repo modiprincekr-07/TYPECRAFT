@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
         val draftDataStore = app.activeDraftDataStore
         val notesRepository = app.notesRepository
         val settingsRepository = app.settingsRepository
+        val soundEngine = app.soundEngine
         val applicationScope = app.applicationScope
 
         setContent {
@@ -51,6 +53,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            LaunchedEffect(studioPreferences.soundEnabled, studioPreferences.soundVolume) {
+                soundEngine.isEnabled = studioPreferences.soundEnabled
+                soundEngine.volume = studioPreferences.soundVolume
+            }
+
             if (isInitialized) {
                 TypecraftTheme(
                     themeMode = themeMode,
@@ -62,6 +69,7 @@ class MainActivity : ComponentActivity() {
                         notesRepository = notesRepository,
                         settingsRepository = settingsRepository,
                         studioPreferences = studioPreferences,
+                        soundEngine = soundEngine,
                         persistScope = applicationScope,
                         themeMode = themeMode,
                         deepLinkCommand = activeDeepLinkCommand,

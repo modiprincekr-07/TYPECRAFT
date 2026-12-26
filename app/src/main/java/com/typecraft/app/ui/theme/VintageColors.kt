@@ -36,92 +36,137 @@ enum class TypecraftThemeMode(
 }
 
 /**
- * Complete color token set for TYPECRAFT's custom mechanical typewriter design language.
+ * Complete color token set for TYPECRAFT's vintage mechanical typewriter design language.
+ * Separates studio environment mat, physical paper surface, aged olive-brass carriage hardware,
+ * and high-contrast light-on-dark control ink so Vintage Paper buttons never render dark-on-dark.
  */
 @Immutable
 data class TypecraftColorPalette(
     val isDark: Boolean,
+    // Studio desk/environment mat surrounding the physical paper
     val backgroundPrimary: Color,
     val backgroundSecondary: Color,
+    // Physical paper sheet & elevated cards
+    val paperSheetPrimary: Color,
+    val paperSheetSecondary: Color,
+    val paperSheetEdgeHighlight: Color,
+    val paperSheetEdgeShadow: Color,
     val surfaceElevated: Color,
     val surfaceInset: Color,
+    // Atmospheric tungsten spotlight & paper grain
     val spotlightCore: Color,
     val spotlightMid: Color,
     val spotlightAmbientAlpha: Float,
     val paperGrainColor: Color,
     val paperGrainAlpha: Float,
+    // Typewriter ink on paper & surfaces
     val inkPrimary: Color,
     val inkSecondary: Color,
     val inkMuted: Color,
     val inkSelectionBackground: Color,
     val caretColor: Color,
+    // Control surfaces & guaranteed high-contrast control ink
+    val controlSurface: Color,
+    val controlSelectedSurface: Color,
+    val onControlSurface: Color,
+    val onSelectedControlSurface: Color,
+    val onDarkControlInk: Color,
+    // Mechanical rail & compact olive-brass carriage hardware
     val railMetalBase: Color,
     val railMetalHighlight: Color,
     val railMetalShadow: Color,
+    val carriageHousingTop: Color,
+    val carriageHousingBase: Color,
+    val carriageHousingShadow: Color,
     val capsuleBody: Color,
     val capsuleAccent: Color,
     val capsuleGlow: Color,
+    // Minimal hairline divider (subtle, never harsh white/grey outlines)
     val hairlineBorder: Color,
     val dangerInk: Color
 )
 
 /**
  * Theme A (Default): Cinematic Dark
- * Obsidian stage with warm tungsten spotlight, ivory ink, and brushed-metal accents.
+ * Deep charcoal studio mat framing an atmospheric dark paper sheet with warm tungsten illumination.
  */
 val CinematicDarkPalette = TypecraftColorPalette(
     isDark = true,
-    backgroundPrimary = Color(0xFF0A0A0C),
-    backgroundSecondary = Color(0xFF111114),
-    surfaceElevated = Color(0xFF18181D),
-    surfaceInset = Color(0xFF070709),
-    spotlightCore = Color(0xFFFFE0B2),
+    backgroundPrimary = Color(0xFF070709),
+    backgroundSecondary = Color(0xFF0C0C0F),
+    paperSheetPrimary = Color(0xFF17171B),
+    paperSheetSecondary = Color(0xFF111114),
+    paperSheetEdgeHighlight = Color(0x18FFEEDB),
+    paperSheetEdgeShadow = Color(0xCC020203),
+    surfaceElevated = Color(0xFF141418),
+    surfaceInset = Color(0xFF0D0D10),
+    spotlightCore = Color(0xFFFFE5BE),
     spotlightMid = Color(0xFFFFB74D),
-    spotlightAmbientAlpha = 0.24f,
+    spotlightAmbientAlpha = 0.28f,
     paperGrainColor = Color(0xFFEDE8DF),
-    paperGrainAlpha = 0.025f,
+    paperGrainAlpha = 0.030f,
     inkPrimary = Color(0xFFEDE8DF),
-    inkSecondary = Color(0xFF8E8B82),
-    inkMuted = Color(0xFF5D5A53),
+    inkSecondary = Color(0xFF969188),
+    inkMuted = Color(0xFF5F5B53),
     inkSelectionBackground = Color(0x47FFB74D),
-    caretColor = Color(0xFFFFB74D),
-    railMetalBase = Color(0xFF1E2025),
-    railMetalHighlight = Color(0xFF343740),
+    caretColor = Color(0xFFFFC978),
+    controlSurface = Color(0xFF1A1B20),
+    controlSelectedSurface = Color(0xFF2B2D33),
+    onControlSurface = Color(0xFFDAD4CA),
+    onSelectedControlSurface = Color(0xFFFFE0B2),
+    onDarkControlInk = Color(0xFFF4EFE6),
+    railMetalBase = Color(0xFF202226),
+    railMetalHighlight = Color(0xFF3E4148),
     railMetalShadow = Color(0xFF040406),
-    capsuleBody = Color(0xFF262830),
-    capsuleAccent = Color(0xFFFFB74D),
-    capsuleGlow = Color(0x73FFE0B2),
-    hairlineBorder = Color(0xFF2A2A31),
+    carriageHousingTop = Color(0xFF565B4B),
+    carriageHousingBase = Color(0xFF2A2D25),
+    carriageHousingShadow = Color(0xFF070806),
+    capsuleBody = Color(0xFF2A2D25),
+    capsuleAccent = Color(0xFFFFC56E),
+    capsuleGlow = Color(0x88FFE0B2),
+    hairlineBorder = Color(0x22EDE8DF),
     dangerInk = Color(0xFFE06C58)
 )
 
 /**
  * Theme B: Vintage Paper
- * Aged rag paper base with organic fiber overlay, dark typewriter ink, and charcoal steel hardware.
+ * Warm studio desk mat framing an aged cream rag paper sheet with charcoal-olive machinery.
  */
 val VintagePaperPalette = TypecraftColorPalette(
     isDark = false,
-    backgroundPrimary = Color(0xFFF4EFE6),
-    backgroundSecondary = Color(0xFFEAE2D3),
-    surfaceElevated = Color(0xFFF8F4EC),
-    surfaceInset = Color(0xFFE2D9C8),
-    spotlightCore = Color(0xFFFFFCF7),
-    spotlightMid = Color(0xFFE8DEC9),
-    spotlightAmbientAlpha = 0.12f,
+    backgroundPrimary = Color(0xFFDCD3C1),
+    backgroundSecondary = Color(0xFFD1C6B2),
+    paperSheetPrimary = Color(0xFFF4EFE4),
+    paperSheetSecondary = Color(0xFFEBE2D1),
+    paperSheetEdgeHighlight = Color(0xCCFFFDF9),
+    paperSheetEdgeShadow = Color(0x4D5E523E),
+    surfaceElevated = Color(0xFFEDE5D5),
+    surfaceInset = Color(0xFFE0D6C3),
+    spotlightCore = Color(0xFFFFFCF6),
+    spotlightMid = Color(0xFFEBDDC3),
+    spotlightAmbientAlpha = 0.16f,
     paperGrainColor = Color(0xFF594B38),
-    paperGrainAlpha = 0.065f,
+    paperGrainAlpha = 0.068f,
     inkPrimary = Color(0xFF1F1C18),
-    inkSecondary = Color(0xFF6B6358),
-    inkMuted = Color(0xFF9C9386),
+    inkSecondary = Color(0xFF635B50),
+    inkMuted = Color(0xFF93897B),
     inkSelectionBackground = Color(0x2E1F1C18),
     caretColor = Color(0xFF1F1C18),
-    railMetalBase = Color(0xFF2C2924),
-    railMetalHighlight = Color(0xFF4B463E),
-    railMetalShadow = Color(0x668C816E),
-    capsuleBody = Color(0xFF1F1C18),
+    controlSurface = Color(0xFFE3DAC7),
+    controlSelectedSurface = Color(0xFF26231D),
+    onControlSurface = Color(0xFF26221C),
+    onSelectedControlSurface = Color(0xFFF4EFE6),
+    onDarkControlInk = Color(0xFFF4EFE6),
+    railMetalBase = Color(0xFF2E2C26),
+    railMetalHighlight = Color(0xFF524E44),
+    railMetalShadow = Color(0x55756956),
+    carriageHousingTop = Color(0xFF626854),
+    carriageHousingBase = Color(0xFF31342A),
+    carriageHousingShadow = Color(0x883A3327),
+    capsuleBody = Color(0xFF26231D),
     capsuleAccent = Color(0xFFC86D2D),
-    capsuleGlow = Color(0x291F1C18),
-    hairlineBorder = Color(0xFFD3C9B7),
+    capsuleGlow = Color(0x38FFDFB0),
+    hairlineBorder = Color(0x28473D2F),
     dangerInk = Color(0xFFA83226)
 )
 
@@ -145,6 +190,10 @@ fun animateTypecraftColors(target: TypecraftColorPalette): TypecraftColorPalette
         isDark = target.isDark,
         backgroundPrimary = animateColorAsState(target.backgroundPrimary, colorSpec, label = "bgPrimary").value,
         backgroundSecondary = animateColorAsState(target.backgroundSecondary, colorSpec, label = "bgSecondary").value,
+        paperSheetPrimary = animateColorAsState(target.paperSheetPrimary, colorSpec, label = "paperPrimary").value,
+        paperSheetSecondary = animateColorAsState(target.paperSheetSecondary, colorSpec, label = "paperSecondary").value,
+        paperSheetEdgeHighlight = animateColorAsState(target.paperSheetEdgeHighlight, colorSpec, label = "paperEdgeHi").value,
+        paperSheetEdgeShadow = animateColorAsState(target.paperSheetEdgeShadow, colorSpec, label = "paperEdgeShadow").value,
         surfaceElevated = animateColorAsState(target.surfaceElevated, colorSpec, label = "surfaceElevated").value,
         surfaceInset = animateColorAsState(target.surfaceInset, colorSpec, label = "surfaceInset").value,
         spotlightCore = animateColorAsState(target.spotlightCore, colorSpec, label = "spotlightCore").value,
@@ -157,9 +206,17 @@ fun animateTypecraftColors(target: TypecraftColorPalette): TypecraftColorPalette
         inkMuted = animateColorAsState(target.inkMuted, colorSpec, label = "inkMuted").value,
         inkSelectionBackground = animateColorAsState(target.inkSelectionBackground, colorSpec, label = "inkSelection").value,
         caretColor = animateColorAsState(target.caretColor, colorSpec, label = "caretColor").value,
+        controlSurface = animateColorAsState(target.controlSurface, colorSpec, label = "controlSurface").value,
+        controlSelectedSurface = animateColorAsState(target.controlSelectedSurface, colorSpec, label = "controlSelected").value,
+        onControlSurface = animateColorAsState(target.onControlSurface, colorSpec, label = "onControlSurface").value,
+        onSelectedControlSurface = animateColorAsState(target.onSelectedControlSurface, colorSpec, label = "onSelectedControl").value,
+        onDarkControlInk = animateColorAsState(target.onDarkControlInk, colorSpec, label = "onDarkControlInk").value,
         railMetalBase = animateColorAsState(target.railMetalBase, colorSpec, label = "railBase").value,
         railMetalHighlight = animateColorAsState(target.railMetalHighlight, colorSpec, label = "railHighlight").value,
         railMetalShadow = animateColorAsState(target.railMetalShadow, colorSpec, label = "railShadow").value,
+        carriageHousingTop = animateColorAsState(target.carriageHousingTop, colorSpec, label = "carriageTop").value,
+        carriageHousingBase = animateColorAsState(target.carriageHousingBase, colorSpec, label = "carriageBase").value,
+        carriageHousingShadow = animateColorAsState(target.carriageHousingShadow, colorSpec, label = "carriageShadow").value,
         capsuleBody = animateColorAsState(target.capsuleBody, colorSpec, label = "capsuleBody").value,
         capsuleAccent = animateColorAsState(target.capsuleAccent, colorSpec, label = "capsuleAccent").value,
         capsuleGlow = animateColorAsState(target.capsuleGlow, colorSpec, label = "capsuleGlow").value,

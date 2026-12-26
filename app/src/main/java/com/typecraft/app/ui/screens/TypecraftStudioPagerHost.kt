@@ -2,7 +2,6 @@ package com.typecraft.app.ui.screens
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,18 +22,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.dp
 import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.data.local.StudioPreferences
 import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.data.repository.SettingsRepository
-import com.typecraft.app.ui.components.PaperGrainOverlay
+import com.typecraft.app.engine.audio.TypewriterSoundEngine
 import com.typecraft.app.ui.components.TypecraftPage
 import com.typecraft.app.ui.components.VintagePageIndicatorBar
 import com.typecraft.app.ui.screens.editor.HomeEditorScreen
@@ -43,7 +39,6 @@ import com.typecraft.app.ui.screens.settings.SettingsScreen
 import com.typecraft.app.ui.screens.vault.PinnedVaultScreen
 import com.typecraft.app.ui.theme.TypecraftTheme
 import com.typecraft.app.ui.theme.TypecraftThemeMode
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -65,9 +60,9 @@ internal fun shouldEnablePagerSwipe(
 ): Boolean = !isSliderDragging && !isSelectionActive && !isEditorVerticalScrolling && !isToolbarScrolling
 
 /**
- * Home-first [HorizontalPager] architecture anchored on Page 1 ([HomeEditorScreen]),
- * maintaining continuous paper grain, atmospheric tungsten glow, and parallax rail continuity
- * across all studio pages.
+ * Home-first [HorizontalPager] architecture anchored on Page 1 ([HomeEditorScreen]).
+ * The studio desk backdrop stays calm and continuous while the warm spotlight and particles
+ * remain strictly clipped inside the physical paper sheet on Page 1.
  */
 @Composable
 fun TypecraftStudioPagerHost(
@@ -76,6 +71,7 @@ fun TypecraftStudioPagerHost(
     notesRepository: NotesRepository,
     settingsRepository: SettingsRepository? = null,
     studioPreferences: StudioPreferences = StudioPreferences(),
+    soundEngine: TypewriterSoundEngine? = null,
     persistScope: CoroutineScope,
     themeMode: TypecraftThemeMode,
     deepLinkCommand: DeepLinkCommand? = null,
@@ -118,7 +114,6 @@ fun TypecraftStudioPagerHost(
         pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
     }
 
-    // If the currently open note gets trashed or permanently deleted from Library, switch cleanly
     LaunchedEffect(pagerState.settledPage, activeNoteId) {
         if (pagerState.settledPage != TypecraftPage.TYPE.index) {
             focusManager.clearFocus()
@@ -159,10 +154,6 @@ fun TypecraftStudioPagerHost(
         snapPositionalThreshold = 0.36f
     )
 
-    val pagerOffsetProvider: () -> Float = remember(pagerState) {
-        { pagerState.currentPage + pagerState.currentPageOffsetFraction }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -172,47 +163,6 @@ fun TypecraftStudioPagerHost(
                 )
             )
     ) {
-        // Shared continuous paper grain & atmospheric parallax layer across every page
-        PaperGrainOverlay()
-
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val offset = pagerOffsetProvider()
-            val deltaFromEditor = offset - TypecraftPage.TYPE.index.toFloat()
-            val editorProximity = (1f - abs(deltaFromEditor) * 0.55f).coerceIn(0.28f, 1f)
-            val parallaxCenterX = size.width * 0.5f - deltaFromEditor * size.width * 0.28f
-            val horizonY = size.height * 0.64f
-
-            val glowRadius = size.maxDimension * 0.68f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        colors.spotlightCore.copy(
-                            alpha = colors.spotlightAmbientAlpha * 0.55f * editorProximity
-                        ),
-                        colors.spotlightMid.copy(
-                            alpha = colors.spotlightAmbientAlpha * 0.22f * editorProximity
-                        ),
-                        Color.Transparent
-                    ),
-                    center = Offset(parallaxCenterX, horizonY),
-                    radius = glowRadius
-                ),
-                radius = glowRadius,
-                center = Offset(parallaxCenterX, horizonY)
-            )
-
-            val interPageProgress = abs(pagerState.currentPageOffsetFraction)
-            if (interPageProgress > 0.01f) {
-                val railEchoAlpha = (interPageProgress * 0.38f).coerceIn(0f, 0.32f)
-                drawLine(
-                    color = colors.railMetalHighlight.copy(alpha = railEchoAlpha),
-                    start = Offset(0f, horizonY),
-                    end = Offset(size.width, horizonY),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -256,6 +206,7 @@ fun TypecraftStudioPagerHost(
                         notesRepository = notesRepository,
                         activeNoteId = activeNoteId,
                         studioPreferences = studioPreferences,
+                        soundEngine = soundEngine,
                         persistScope = persistScope,
                         draftDataStore = draftDataStore,
                         focusRequestToken = editorFocusRequestToken,

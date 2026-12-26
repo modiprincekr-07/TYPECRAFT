@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +62,7 @@ import com.typecraft.app.data.repository.NoteExporter
 import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.data.repository.SettingsRepository
 import com.typecraft.app.notifications.PinnedNoteNotificationManager
+import com.typecraft.app.ui.components.MechanicalParameterSlider
 import com.typecraft.app.ui.theme.TypecraftTheme
 import com.typecraft.app.ui.theme.TypecraftThemeMode
 import java.util.Locale
@@ -71,8 +73,8 @@ import kotlinx.coroutines.withContext
 private val FONT_SCALE_OPTIONS = listOf(0.85f, 1.00f, 1.15f, 1.30f)
 
 /**
- * Page 3 (Swipe Right from Archive / Top Studio Gear Icon): Full Studio Controls,
- * Accessibility, Notification Permissions, Offline JSON Backup/Import, and Note Export.
+ * Page 3 (Swipe Right from Archive / Top Studio Gear Icon): Borderless Studio Controls,
+ * Typewriter Sound Engine, Accessibility, Notifications, Offline Backup, and Note Export.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -122,7 +124,6 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // SAF Backup Export (.json)
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
@@ -141,7 +142,6 @@ fun SettingsScreen(
         }
     }
 
-    // SAF Backup Import (.json)
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -160,7 +160,6 @@ fun SettingsScreen(
         }
     }
 
-    // SAF Single-Note Markdown Export (.md)
     val exportMarkdownFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri: Uri? ->
@@ -198,7 +197,7 @@ fun SettingsScreen(
             style = typography.h1.copy(color = colors.inkPrimary)
         )
         BasicText(
-            text = "Appearance, typewriter mechanics, accessibility, notifications, and offline backup.",
+            text = "Appearance, typewriter acoustics, mechanics, accessibility, and offline backup.",
             style = typography.subtitle.copy(color = colors.inkSecondary)
         )
 
@@ -207,13 +206,12 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.capsuleBody)
-                    .border(1.dp, colors.capsuleAccent, RoundedCornerShape(8.dp))
+                    .background(colors.controlSelectedSurface)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 BasicText(
                     text = studioFeedback!!,
-                    style = typography.controlLabel.copy(color = colors.capsuleAccent)
+                    style = typography.controlLabel.copy(color = colors.onSelectedControlSurface)
                 )
             }
         }
@@ -311,8 +309,35 @@ fun SettingsScreen(
             }
         }
 
-        // 2. PHYSICS & MOTION STUDIO
-        StudioSectionCard(title = "PHYSICS & MOTION STUDIO") {
+        // 2. PHYSICS, ACOUSTICS & MOTION STUDIO
+        StudioSectionCard(title = "MECHANICS & SOUND ENGINE") {
+            StudioToggleRow(
+                title = "Typewriter Keystroke Sound",
+                subtitle = "Synthesized mechanical clack, spacebar thud, backspace & bell",
+                checked = studioPreferences.soundEnabled,
+                onToggle = {
+                    scope.launch {
+                        settingsRepository?.setSoundEnabled(!studioPreferences.soundEnabled)
+                    }
+                }
+            )
+
+            if (studioPreferences.soundEnabled) {
+                MechanicalParameterSlider(
+                    param = EditorControlParam.LIGHT, // Reused UI slider range 0..1 below via custom wrapper
+                    value = studioPreferences.soundVolume,
+                    onValueChange = { nextVol ->
+                        scope.launch { settingsRepository?.setSoundVolume(nextVol) }
+                    },
+                    onReset = {
+                        scope.launch { settingsRepository?.setSoundVolume(0.75f) }
+                    },
+                    labelOverride = "SOUND VOLUME",
+                    defaultValueOverride = 0.75f,
+                    hapticsEnabled = studioPreferences.hapticsEnabled
+                )
+            }
+
             StudioToggleRow(
                 title = "Haptic Mechanical Click",
                 subtitle = "Tactile striker click impulse on keypress and slider detents",
@@ -326,7 +351,7 @@ fun SettingsScreen(
 
             StudioToggleRow(
                 title = "Reduced Motion (Accessibility)",
-                subtitle = "Softens striker recoil and smoke drift while keeping exact caret tracking",
+                subtitle = "Softens striker recoil and filament drift while keeping exact caret tracking",
                 checked = studioPreferences.reducedMotion,
                 onToggle = {
                     scope.launch {
@@ -356,12 +381,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(9.dp))
-                    .background(colors.railMetalBase)
-                    .border(
-                        width = 1.dp,
-                        color = if (areControlsAtDefault) colors.hairlineBorder else colors.capsuleAccent,
-                        shape = RoundedCornerShape(9.dp)
-                    )
+                    .background(if (areControlsAtDefault) colors.controlSurface else colors.controlSelectedSurface)
                     .clickable(enabled = !areControlsAtDefault, role = Role.Button) {
                         scope.launch {
                             settingsRepository?.resetAllSpotlightControls()
@@ -375,21 +395,29 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     BasicText(
                         text = "Reset Spotlight Sliders",
-                        style = typography.h3.copy(color = colors.inkPrimary)
+                        style = typography.h3.copy(
+                            color = if (areControlsAtDefault) colors.onControlSurface else colors.onSelectedControlSurface
+                        )
                     )
                     BasicText(
                         text = if (areControlsAtDefault) {
-                            "Light, Low, Spread, Fall, Reach, Size at factory defaults"
+                            "Light, Low, Spread, Fall, Reach, Size at defaults"
                         } else {
                             "Restore Light, Low, Spread, Fall, Reach, Size"
                         },
-                        style = typography.metadata.copy(color = colors.inkSecondary)
+                        style = typography.metadata.copy(
+                            color = if (areControlsAtDefault) {
+                                colors.inkMuted
+                            } else {
+                                colors.onSelectedControlSurface.copy(alpha = 0.78f)
+                            }
+                        )
                     )
                 }
                 Icon(
                     imageVector = Icons.Rounded.RestartAlt,
                     contentDescription = "Reset all spotlight sliders",
-                    tint = if (areControlsAtDefault) colors.inkMuted else colors.capsuleAccent,
+                    tint = if (areControlsAtDefault) colors.inkMuted else colors.onSelectedControlSurface,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -401,8 +429,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(9.dp))
-                    .background(colors.backgroundSecondary.copy(alpha = 0.6f))
-                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(9.dp))
+                    .background(colors.controlSurface)
                     .clickable(role = Role.Button) {
                         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -421,7 +448,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     BasicText(
                         text = "System Notification Settings",
-                        style = typography.h3.copy(color = colors.inkPrimary)
+                        style = typography.h3.copy(color = colors.onControlSurface)
                     )
                     BasicText(
                         text = if (hasNotifPermission) {
@@ -548,10 +575,15 @@ private fun StudioSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceElevated.copy(alpha = 0.66f))
-            .border(1.dp, colors.hairlineBorder.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
-            .padding(14.dp),
+            .shadow(
+                elevation = if (colors.isDark) 6.dp else 3.dp,
+                shape = RoundedCornerShape(14.dp),
+                ambientColor = colors.paperSheetEdgeShadow,
+                spotColor = colors.paperSheetEdgeShadow
+            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.paperSheetPrimary)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         BasicText(
@@ -576,11 +608,13 @@ private fun StudioSelectBox(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.railMetalBase else colors.surfaceInset.copy(alpha = 0.65f))
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.capsuleAccent else colors.hairlineBorder,
-                shape = RoundedCornerShape(10.dp)
+            .background(if (selected) colors.controlSelectedSurface else colors.controlSurface)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, colors.capsuleAccent.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
             )
             .clickable(
                 interactionSource = interaction,
@@ -601,7 +635,9 @@ private fun StudioSelectBox(
         )
         BasicText(
             text = label,
-            style = typography.h3.copy(color = if (selected) colors.inkPrimary else colors.inkSecondary)
+            style = typography.h3.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.onControlSurface
+            )
         )
     }
 }
@@ -621,11 +657,13 @@ private fun StudioOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) colors.railMetalBase else colors.backgroundSecondary.copy(alpha = 0.45f))
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.capsuleAccent else colors.hairlineBorder,
-                shape = RoundedCornerShape(9.dp)
+            .background(if (selected) colors.controlSelectedSurface else colors.controlSurface)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, colors.capsuleAccent.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
+                } else {
+                    Modifier
+                }
             )
             .clickable(
                 interactionSource = interaction,
@@ -646,11 +684,19 @@ private fun StudioOptionRow(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
                 text = title,
-                style = typography.h3.copy(color = if (selected) colors.inkPrimary else colors.inkSecondary)
+                style = typography.h3.copy(
+                    color = if (selected) colors.onSelectedControlSurface else colors.onControlSurface
+                )
             )
             BasicText(
                 text = subtitle,
-                style = typography.metadata.copy(color = colors.inkMuted)
+                style = typography.metadata.copy(
+                    color = if (selected) {
+                        colors.onSelectedControlSurface.copy(alpha = 0.78f)
+                    } else {
+                        colors.inkSecondary
+                    }
+                )
             )
         }
     }
@@ -671,12 +717,7 @@ private fun StudioToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(9.dp))
-            .background(colors.backgroundSecondary.copy(alpha = 0.5f))
-            .border(
-                width = 1.dp,
-                color = if (checked) colors.capsuleAccent.copy(alpha = 0.65f) else colors.hairlineBorder,
-                shape = RoundedCornerShape(9.dp)
-            )
+            .background(colors.controlSurface.copy(alpha = 0.75f))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -704,18 +745,13 @@ private fun StudioToggleRow(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .background(if (checked) colors.capsuleBody else colors.surfaceInset)
-                .border(
-                    1.dp,
-                    if (checked) colors.capsuleAccent else colors.hairlineBorder,
-                    RoundedCornerShape(999.dp)
-                )
+                .background(if (checked) colors.controlSelectedSurface else colors.surfaceInset)
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             BasicText(
                 text = if (checked) "ON" else "OFF",
                 style = typography.controlLabel.copy(
-                    color = if (checked) colors.capsuleAccent else colors.inkMuted
+                    color = if (checked) colors.onSelectedControlSurface else colors.inkMuted
                 )
             )
         }
@@ -736,12 +772,7 @@ private fun StudioPillButton(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) colors.capsuleBody else colors.railMetalBase.copy(alpha = 0.7f))
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.capsuleAccent else colors.hairlineBorder,
-                shape = RoundedCornerShape(999.dp)
-            )
+            .background(if (selected) colors.controlSelectedSurface else colors.controlSurface)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -754,7 +785,7 @@ private fun StudioPillButton(
         BasicText(
             text = label,
             style = typography.controlLabel.copy(
-                color = if (selected) colors.capsuleAccent else colors.inkSecondary
+                color = if (selected) colors.onSelectedControlSurface else colors.onControlSurface
             )
         )
     }
@@ -775,12 +806,7 @@ private fun StudioActionChip(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) colors.railMetalBase else colors.surfaceInset.copy(alpha = 0.5f))
-            .border(
-                width = 1.dp,
-                color = if (enabled) colors.railMetalHighlight.copy(alpha = 0.75f) else colors.hairlineBorder,
-                shape = RoundedCornerShape(8.dp)
-            )
+            .background(if (enabled) colors.controlSelectedSurface else colors.controlSurface.copy(alpha = 0.5f))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -795,14 +821,14 @@ private fun StudioActionChip(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) colors.capsuleAccent else colors.inkMuted,
+            tint = if (enabled) colors.onSelectedControlSurface else colors.inkMuted,
             modifier = Modifier.size(13.dp)
         )
         Box(modifier = Modifier.size(4.dp))
         BasicText(
             text = label,
             style = typography.controlLabel.copy(
-                color = if (enabled) colors.inkPrimary else colors.inkMuted
+                color = if (enabled) colors.onSelectedControlSurface else colors.inkMuted
             )
         )
     }

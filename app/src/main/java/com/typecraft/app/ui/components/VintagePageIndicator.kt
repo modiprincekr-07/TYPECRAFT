@@ -3,7 +3,6 @@ package com.typecraft.app.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +45,8 @@ enum class TypecraftPage(
 }
 
 /**
- * Minimal vintage page indicator bar (`PINNED  •  TYPE  •  ARCHIVE`) paired with a compact
- * theme toggle and Studio Settings trigger.
+ * Minimal, borderless vintage page indicator bar (`PINNED  •  TYPE  •  ARCHIVE`) paired with
+ * a compact theme toggle and Studio Settings trigger.
  */
 @Composable
 fun VintagePageIndicatorBar(
@@ -63,7 +62,7 @@ fun VintagePageIndicatorBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -114,12 +113,7 @@ fun VintagePageIndicatorBar(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(colors.railMetalBase.copy(alpha = 0.85f))
-                    .border(
-                        width = 1.dp,
-                        color = colors.railMetalHighlight.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(999.dp)
-                    )
+                    .background(colors.controlSurface)
                     .clickable(
                         interactionSource = themeInteraction,
                         indication = null,
@@ -129,7 +123,7 @@ fun VintagePageIndicatorBar(
                     .semantics {
                         contentDescription = "Switch theme from ${themeMode.displayName}"
                     }
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -141,7 +135,7 @@ fun VintagePageIndicatorBar(
                 )
                 BasicText(
                     text = if (themeMode == TypecraftThemeMode.CINEMATIC_DARK) "DARK" else "PAPER",
-                    style = typography.controlLabel.copy(color = colors.inkPrimary)
+                    style = typography.controlLabel.copy(color = colors.onControlSurface)
                 )
             }
 
@@ -152,12 +146,7 @@ fun VintagePageIndicatorBar(
                     .size(26.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isSettingsActive) colors.capsuleBody else colors.railMetalBase.copy(alpha = 0.85f)
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isSettingsActive) colors.capsuleAccent else colors.railMetalHighlight.copy(alpha = 0.65f),
-                        shape = CircleShape
+                        if (isSettingsActive) colors.controlSelectedSurface else colors.controlSurface
                     )
                     .clickable(
                         interactionSource = settingsInteraction,
@@ -180,7 +169,7 @@ fun VintagePageIndicatorBar(
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = null,
-                    tint = if (isSettingsActive) colors.capsuleAccent else colors.inkSecondary,
+                    tint = if (isSettingsActive) colors.onSelectedControlSurface else colors.onControlSurface,
                     modifier = Modifier.size(13.dp)
                 )
             }

@@ -5,7 +5,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,8 +56,8 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
- * Page 0 (Swipe Left from Editor): Pinned Notification Vault managing active status-tray notes,
- * Android 13+ notification permissions, live unpin/open actions, and 1-tap Restore All Pinned.
+ * Page 0 (Swipe Left from Editor): Borderless Pinned Notification Vault managing active
+ * status-tray notes, Android 13+ notification permissions, and 1-tap Restore All Pinned.
  */
 @Composable
 fun PinnedVaultScreen(
@@ -129,18 +129,13 @@ fun PinnedVaultScreen(
                 )
             }
 
-            // 1-Tap "Restore All Pinned" button
+            // 1-Tap "Restore All Pinned" button with light-on-dark contrast
             val restoreEnabled = pinnedNotes.isNotEmpty()
             val restoreInteraction = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (restoreEnabled) colors.capsuleBody else colors.railMetalBase.copy(alpha = 0.6f))
-                    .border(
-                        width = 1.dp,
-                        color = if (restoreEnabled) colors.capsuleAccent else colors.hairlineBorder,
-                        shape = RoundedCornerShape(9.dp)
-                    )
+                    .background(if (restoreEnabled) colors.controlSelectedSurface else colors.controlSurface)
                     .clickable(
                         interactionSource = restoreInteraction,
                         indication = null,
@@ -166,26 +161,24 @@ fun PinnedVaultScreen(
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = null,
-                    tint = if (restoreEnabled) colors.capsuleAccent else colors.inkMuted,
+                    tint = if (restoreEnabled) colors.onSelectedControlSurface else colors.inkMuted,
                     modifier = Modifier.size(14.dp)
                 )
                 BasicText(
-                    text = "RESTORE ALL PINNED",
+                    text = "RESTORE ALL",
                     style = typography.controlLabel.copy(
-                        color = if (restoreEnabled) colors.inkPrimary else colors.inkMuted
+                        color = if (restoreEnabled) colors.onSelectedControlSurface else colors.inkMuted
                     )
                 )
             }
         }
 
-        // Android 13+ POST_NOTIFICATIONS graceful inline permission card
         if (!hasPermission) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceElevated.copy(alpha = 0.8f))
-                    .border(1.dp, colors.capsuleAccent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .background(colors.surfaceElevated)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -202,8 +195,7 @@ fun PinnedVaultScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colors.capsuleBody)
-                            .border(1.dp, colors.capsuleAccent, RoundedCornerShape(8.dp))
+                            .background(colors.controlSelectedSurface)
                             .clickable(
                                 interactionSource = grantInteraction,
                                 indication = null,
@@ -216,25 +208,23 @@ fun PinnedVaultScreen(
                     ) {
                         BasicText(
                             text = "ENABLE NOTIFICATIONS",
-                            style = typography.controlLabel.copy(color = colors.capsuleAccent)
+                            style = typography.controlLabel.copy(color = colors.onSelectedControlSurface)
                         )
                     }
                 }
             }
         }
 
-        // Honest OS limitation note + feedback banner
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(colors.backgroundSecondary.copy(alpha = 0.65f))
-                .border(1.dp, colors.hairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .background(colors.surfaceElevated.copy(alpha = 0.72f))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             BasicText(
-                text = "OS force-stop or strict system battery restrictions can clear status-tray notifications. Use Restore All Pinned anytime to re-post active dispatches.",
+                text = "OS force-stop or strict battery rules can clear status-tray notifications. Use Restore All anytime to re-post active dispatches.",
                 style = typography.metadata.copy(color = colors.inkSecondary)
             )
             if (statusNotice != null) {
@@ -250,9 +240,8 @@ fun PinnedVaultScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceElevated.copy(alpha = 0.52f))
-                    .border(1.dp, colors.hairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceElevated.copy(alpha = 0.65f))
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -315,9 +304,14 @@ private fun PinnedVaultCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceElevated.copy(alpha = 0.72f))
-            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(12.dp))
+            .shadow(
+                elevation = if (colors.isDark) 6.dp else 3.dp,
+                shape = RoundedCornerShape(13.dp),
+                ambientColor = colors.paperSheetEdgeShadow,
+                spotColor = colors.paperSheetEdgeShadow
+            )
+            .clip(RoundedCornerShape(13.dp))
+            .background(colors.paperSheetPrimary)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -383,28 +377,27 @@ private fun PinnedVaultCard(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.railMetalBase)
-                    .border(1.dp, colors.railMetalHighlight.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                    .background(colors.controlSelectedSurface)
                     .clickable(
                         interactionSource = openInteraction,
                         indication = null,
                         role = Role.Button,
                         onClick = onOpen
                     )
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = null,
-                    tint = colors.capsuleAccent,
+                    tint = colors.onSelectedControlSurface,
                     modifier = Modifier.size(14.dp)
                 )
                 Box(modifier = Modifier.size(6.dp))
                 BasicText(
                     text = "OPEN IN EDITOR",
-                    style = typography.controlLabel.copy(color = colors.inkPrimary)
+                    style = typography.controlLabel.copy(color = colors.onSelectedControlSurface)
                 )
             }
 
@@ -412,15 +405,14 @@ private fun PinnedVaultCard(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceInset)
-                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(8.dp))
+                    .background(colors.controlSurface)
                     .clickable(
                         interactionSource = unpinInteraction,
                         indication = null,
                         role = Role.Button,
                         onClick = onUnpin
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {

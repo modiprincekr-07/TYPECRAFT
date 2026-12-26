@@ -1,9 +1,6 @@
 package com.typecraft.app.ui.screens.editor
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -14,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,21 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -67,51 +57,45 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.typecraft.app.data.local.ActiveDraftDataStore
-import com.typecraft.app.data.local.EditorControlParam
 import com.typecraft.app.data.local.EditorControlSettings
 import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.data.local.StudioPreferences
 import com.typecraft.app.data.repository.NotesRepository
+import com.typecraft.app.engine.audio.TypewriterSoundEngine
+import com.typecraft.app.engine.audio.TypewriterSoundInputClassifier
+import com.typecraft.app.engine.audio.TypewriterSoundType
 import com.typecraft.app.engine.editor.CaretTracker
 import com.typecraft.app.engine.editor.EditorHistorySnapshot
-import com.typecraft.app.engine.editor.HeadingLevel
 import com.typecraft.app.engine.editor.InlineStyleType
-import com.typecraft.app.engine.editor.LineListKind
 import com.typecraft.app.engine.editor.RichDocumentData
-import com.typecraft.app.engine.editor.RichNoteDraft
 import com.typecraft.app.engine.editor.RichTextController
 import com.typecraft.app.engine.editor.UndoRedoManager
-import com.typecraft.app.engine.physics.MechanicalPhysicsEngine
 import com.typecraft.app.engine.physics.MechanicalTuningParams
 import com.typecraft.app.engine.physics.rememberMechanicalPhysicsEngine
-import com.typecraft.app.ui.components.MechanicalControlPanel
-import com.typecraft.app.ui.components.PaperGrainOverlay
+import com.typecraft.app.ui.components.PaperTypewriterAtmosphereLayer
+import com.typecraft.app.ui.components.PhysicalPaperSheet
+import com.typecraft.app.ui.components.StudioControlsBottomSheet
 import com.typecraft.app.ui.components.VintageFormattingToolbar
 import com.typecraft.app.ui.theme.TypecraftTheme
 import com.typecraft.app.ui.theme.TypecraftThemeMode
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class AutosaveStatus(val label: String) {
@@ -129,10 +113,10 @@ private enum class EditorFieldId {
 /**
  * Home Cinematic Mechanical Typewriter Editor.
  *
- * The native [BasicTextField] instances are the single source of truth for text, selection,
- * IME composition, and layout. Exact pixel coordinates from [TextLayoutResult.getCursorRect]
- * drive [MechanicalPhysicsEngine], while the mechanical rail and capsule remain completely
- * non-interactive visual layers.
+ * Renders a compact, physical vintage paper sheet (~90% width) inside the studio backdrop.
+ * All lighting, stars, web filaments, horizontal rail, and compact olive-brass carriage are
+ * clipped strictly within the paper bounds and track directly beneath the active typing line
+ * using real [TextLayoutResult.getCursorRect] coordinates.
  */
 @Composable
 fun HomeEditorScreen(
@@ -142,6 +126,7 @@ fun HomeEditorScreen(
     notesRepository: NotesRepository? = null,
     activeNoteId: Long? = null,
     studioPreferences: StudioPreferences = StudioPreferences(),
+    soundEngine: TypewriterSoundEngine? = null,
     persistScope: CoroutineScope? = null,
     draftDataStore: ActiveDraftDataStore? = null,
     focusRequestToken: Long = 0L,
@@ -168,19 +153,17 @@ fun HomeEditorScreen(
         initialValue = EditorControlSettings()
     )
     var localSettings by remember { mutableStateOf(persistedSettings) }
-    var isDraggingSlider by remember { mutableStateOf(false) }
+    var isStudioSheetVisible by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(persistedSettings, isDraggingSlider) {
-        if (!isDraggingSlider) {
-            localSettings = persistedSettings
-        }
+    LaunchedEffect(persistedSettings) {
+        localSettings = persistedSettings
     }
 
-    var stageSize by remember { mutableStateOf(IntSize.Zero) }
+    var paperSize by remember { mutableStateOf(IntSize.Zero) }
     val preset = studioPreferences.physicsPreset
     val physicsEngine = rememberMechanicalPhysicsEngine(
-        viewportWidthProvider = { stageSize.width.toFloat() },
-        viewportHeightProvider = { stageSize.height.toFloat() },
+        viewportWidthProvider = { paperSize.width.toFloat() },
+        viewportHeightProvider = { paperSize.height.toFloat() },
         tuning = MechanicalTuningParams(
             bounce = preset.bounceMultiplier,
             stiffnessMultiplier = preset.stiffnessMultiplier,
@@ -298,7 +281,6 @@ fun HomeEditorScreen(
         if (notesRepository != null) {
             val targetId = activeNoteId ?: return@LaunchedEffect
 
-            // Flush previous note synchronously before switching notes
             val prevId = loadedNoteId
             if (prevId != null && prevId != targetId && hasHydratedDraft) {
                 val curSig = Triple(titleValue.text, subtitleValue.text, bodyDoc)
@@ -350,7 +332,7 @@ fun HomeEditorScreen(
         }
     }
 
-    // Debounced 400ms Room autosave
+    // Debounced 400ms Room autosave with subtle save tick sound
     LaunchedEffect(hasHydratedDraft, loadedNoteId, titleValue.text, subtitleValue.text, bodyDoc) {
         if (!hasHydratedDraft) return@LaunchedEffect
         val currentSig = Triple(titleValue.text, subtitleValue.text, bodyDoc)
@@ -368,6 +350,7 @@ fun HomeEditorScreen(
             )
             lastSavedSignature = currentSig
             autosaveStatus = AutosaveStatus.SAVED
+            soundEngine?.playKeystroke(TypewriterSoundType.SAVE_TICK)
         }
     }
 
@@ -412,64 +395,23 @@ fun HomeEditorScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var titleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var subtitleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var bodyLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
-    var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var viewportCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var railCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var paperCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var titleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var subtitleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var bodyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
 
     val scrollState = rememberScrollState()
-    val railClearancePx = with(density) { 22.dp.toPx() }
-    val topClearancePx = with(density) { 12.dp.toPx() }
-    val fallbackMarginXPx = with(density) { 24.dp.toPx() }
-
-    // Reusable pre-allocated spotlight beam Path (zero per-frame allocations)
-    val spotlightBeamPath = remember { Path() }
-
-    fun railCenterYInStage(): Float {
-        val st = stageCoords
-        val rl = railCoords
-        if (st != null && rl != null && st.isAttached && rl.isAttached) {
-            return st.localPositionOf(rl, Offset(0f, rl.size.height * 0.5f)).y
-        }
-        return stageSize.height * 0.62f
-    }
-
-    fun syncCaretToPhysics(
-        fieldId: EditorFieldId,
-        layout: TextLayoutResult?,
-        coords: LayoutCoordinates?,
-        cursorOffset: Int,
-        isLineReturnOrWrap: Boolean
-    ) {
-        val st = stageCoords
-        if (layout == null || coords == null || st == null || !coords.isAttached || !st.isAttached) {
-            return
-        }
-        val rect = CaretTracker.resolveCursorRect(layout, cursorOffset)
-        val caretInStage = st.localPositionOf(coords, Offset(rect.left, rect.center.y))
-        val targetX = caretInStage.x.coerceIn(
-            fallbackMarginXPx,
-            (stageSize.width.toFloat() - fallbackMarginXPx).coerceAtLeast(fallbackMarginXPx)
-        )
-        val targetY = railCenterYInStage()
-        physicsEngine.updateCaretTarget(
-            targetX = targetX,
-            targetY = targetY,
-            isLineWrapOrReturn = isLineReturnOrWrap
-        )
-    }
+    val railGapBelowCaretPx = with(density) { 18.dp.toPx() }
+    val paperTopCaretPadPx = with(density) { 26.dp.toPx() }
+    val paperBottomReservePx = with(density) { 42.dp.toPx() }
+    val fallbackMarginXPx = with(density) { 28.dp.toPx() }
 
     fun handlePlainFieldChange(
         fieldId: EditorFieldId,
@@ -481,6 +423,9 @@ fun HomeEditorScreen(
             val prevSnapshot = captureSnapshot()
             val isDelete = newValue.text.length < previousValue.text.length
             physicsEngine.triggerKeystrokeRecoil(isDelete = isDelete)
+            TypewriterSoundInputClassifier.classifyCommittedEdit(previousValue, newValue)?.let { sound ->
+                soundEngine?.playKeystroke(sound)
+            }
 
             val nextSnapshot = when (fieldId) {
                 EditorFieldId.TITLE -> prevSnapshot.copy(
@@ -507,6 +452,8 @@ fun HomeEditorScreen(
     fun handleBodyChange(incomingValue: TextFieldValue) {
         val prevSnapshot = captureSnapshot()
         val prevText = bodyDoc.text
+        val soundType = TypewriterSoundInputClassifier.classifyCommittedEdit(bodyValue, incomingValue)
+
         val result = RichTextController.applyTextEdit(
             currentDoc = bodyDoc,
             previousSelection = bodyValue.selection,
@@ -517,6 +464,8 @@ fun HomeEditorScreen(
         if (didTextChange) {
             val isDelete = result.document.text.length < prevText.length
             physicsEngine.triggerKeystrokeRecoil(isDelete = isDelete)
+            soundType?.let { soundEngine?.playKeystroke(it) }
+
             val nextSnapshot = prevSnapshot.copy(
                 body = result.document,
                 bodySelectionStart = result.selection.start,
@@ -556,6 +505,7 @@ fun HomeEditorScreen(
             syncHistoryFlags()
             if (triggerFeedback) {
                 physicsEngine.triggerKeystrokeRecoil(isDelete = newDoc.text.length < bodyDoc.text.length)
+                soundEngine?.playKeystroke(TypewriterSoundType.KEY_CLICK)
             }
         }
         bodyDoc = newDoc
@@ -579,53 +529,79 @@ fun HomeEditorScreen(
         EditorFieldId.BODY -> bodyCoords
     }
 
-    // Re-sync caret whenever focus, layout, or selection shifts (including cursor drag & paste).
-    // Guard against stale TextLayoutResult so getCursorRect always reads the current text layout.
+    // Track real caret coordinates inside the physical paper sheet so the horizontal rail and
+    // carriage stay mounted directly beneath the active typing line.
     LaunchedEffect(
         activeField,
         activeValue.selection,
         activeValue.text.length,
         activeLayout,
-        viewportSize.height,
+        paperSize.height,
         editGeneration
     ) {
         val layout = activeLayout ?: return@LaunchedEffect
         if (layout.layoutInput.text.text != activeValue.text) return@LaunchedEffect
         val fCoords = activeCoords ?: return@LaunchedEffect
-        val vCoords = viewportCoords ?: return@LaunchedEffect
-        val rCoords = railCoords ?: return@LaunchedEffect
-        if (!fCoords.isAttached || !vCoords.isAttached || !rCoords.isAttached) return@LaunchedEffect
+        val pCoords = paperCoords ?: return@LaunchedEffect
+        if (!fCoords.isAttached || !pCoords.isAttached || paperSize.height <= 0) return@LaunchedEffect
 
         val lineIdx = CaretTracker.resolveLineIndex(layout, activeValue.selection.end)
         val prevLine = lastLineByField[activeField]
         val wrappedOrReturned = prevLine != null && lineIdx > prevLine
         lastLineByField[activeField] = lineIdx
 
-        syncCaretToPhysics(
-            fieldId = activeField,
-            layout = layout,
-            coords = fCoords,
-            cursorOffset = activeValue.selection.end,
-            isLineReturnOrWrap = wrappedOrReturned
-        )
-
         val rect = CaretTracker.resolveCursorRect(layout, activeValue.selection.end)
-        val caretTopInViewport = vCoords.localPositionOf(fCoords, Offset(0f, rect.top)).y
-        val caretBottomInViewport = vCoords.localPositionOf(fCoords, Offset(0f, rect.bottom)).y
-        val railTopInViewport = vCoords.localPositionOf(rCoords, Offset.Zero).y
+        val caretTopInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.top)).y
+        val caretBottomPosInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
 
-        val maxAllowedBottom = (railTopInViewport - railClearancePx).coerceAtLeast(rect.height + 16f)
-        val delta = when {
-            caretBottomInViewport > maxAllowedBottom -> caretBottomInViewport - maxAllowedBottom
-            caretTopInViewport < topClearancePx -> caretTopInViewport - topClearancePx
+        val maxCaretBottomY = (paperSize.height - paperBottomReservePx).coerceAtLeast(rect.height + 24f)
+        val rawScrollDelta = when {
+            caretBottomPosInPaper.y > maxCaretBottomY -> caretBottomPosInPaper.y - maxCaretBottomY
+            caretTopInPaper < paperTopCaretPadPx -> caretTopInPaper - paperTopCaretPadPx
             else -> 0f
         }
-        if (abs(delta) > 2f) {
-            val targetScroll = (scrollState.value + delta).roundToInt().coerceIn(0, scrollState.maxValue)
-            if (targetScroll != scrollState.value) {
-                scrollState.animateScrollTo(targetScroll)
-            }
+        val targetScroll = (scrollState.value + rawScrollDelta).roundToInt().coerceIn(0, scrollState.maxValue)
+        val actualScrollDelta = (targetScroll - scrollState.value).toFloat()
+
+        val targetX = caretBottomPosInPaper.x.coerceIn(
+            fallbackMarginXPx,
+            (paperSize.width.toFloat() - fallbackMarginXPx).coerceAtLeast(fallbackMarginXPx)
+        )
+        val minRailY = with(density) { 42.dp.toPx() }
+        val maxRailY = (paperSize.height - with(density) { 24.dp.toPx() }).coerceAtLeast(minRailY)
+        val targetRailY = ((caretBottomPosInPaper.y - actualScrollDelta) + railGapBelowCaretPx)
+            .coerceIn(minRailY, maxRailY)
+
+        physicsEngine.updateCaretTarget(
+            targetX = targetX,
+            targetY = targetRailY,
+            isLineWrapOrReturn = wrappedOrReturned
+        )
+
+        if (abs(rawScrollDelta) > 2f && targetScroll != scrollState.value) {
+            scrollState.animateScrollTo(targetScroll)
         }
+    }
+
+    // Keep rail aligned beneath active typing line during manual vertical finger scrolling
+    LaunchedEffect(scrollState.value) {
+        if (!scrollState.isScrollInProgress) return@LaunchedEffect
+        val layout = activeLayout ?: return@LaunchedEffect
+        if (layout.layoutInput.text.text != activeValue.text) return@LaunchedEffect
+        val fCoords = activeCoords ?: return@LaunchedEffect
+        val pCoords = paperCoords ?: return@LaunchedEffect
+        if (!fCoords.isAttached || !pCoords.isAttached || paperSize.height <= 0) return@LaunchedEffect
+
+        val rect = CaretTracker.resolveCursorRect(layout, activeValue.selection.end)
+        val caretBottomPosInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
+        val targetX = caretBottomPosInPaper.x.coerceIn(
+            fallbackMarginXPx,
+            (paperSize.width.toFloat() - fallbackMarginXPx).coerceAtLeast(fallbackMarginXPx)
+        )
+        val minRailY = with(density) { 42.dp.toPx() }
+        val maxRailY = (paperSize.height - with(density) { 24.dp.toPx() }).coerceAtLeast(minRailY)
+        val targetRailY = (caretBottomPosInPaper.y + railGapBelowCaretPx).coerceIn(minRailY, maxRailY)
+        physicsEngine.updateCaretTarget(targetX = targetX, targetY = targetRailY, isLineWrapOrReturn = false)
     }
 
     LaunchedEffect(activeValue.selection) {
@@ -641,6 +617,14 @@ fun HomeEditorScreen(
     }
     val charCount = titleValue.text.length + subtitleValue.text.length + bodyValue.text.length
 
+    val inkShadow = remember(colors.inkPrimary, colors.isDark) {
+        Shadow(
+            color = colors.inkPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.08f),
+            offset = Offset(0.35f, 0.55f),
+            blurRadius = 0.8f
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -655,327 +639,232 @@ fun HomeEditorScreen(
                     )
                 }
             )
-            .onSizeChanged { stageSize = it }
-            .onGloballyPositioned { stageCoords = it }
     ) {
-        // Layer 0A: Procedural aged paper grain / obsidian texture (host renders when paged)
-        if (!hostedInPager) {
-            PaperGrainOverlay()
-        }
-
-        // Layer 0B: Procedural translucent smoke/web filament texture (cached Paths, zero alloc)
-        ProceduralSmokeWebOverlay(
-            spotlightXProvider = physicsEngine.spotlightXProvider,
-            railYProvider = ::railCenterYInStage,
-            controlsProvider = { localSettings },
-            isDark = colors.isDark,
-            tint = colors.spotlightCore
-        )
-
-        // Layer 0C: Hardware-accelerated Spotlight Cone + Ambient Darkness + ParticleSystem
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val controls = localSettings
-            val sx = physicsEngine.spotlightXProvider()
-            val sy = railCenterYInStage()
-            val bloom = physicsEngine.spotlightBloomProvider()
-
-            // Ambient darkness veil driven by Low slider (0.0..1.0)
-            val darknessAlpha = if (colors.isDark) {
-                (controls.low * 0.62f).coerceIn(0f, 0.72f)
-            } else {
-                (controls.low * 0.14f).coerceIn(0f, 0.18f)
-            }
-            if (darknessAlpha > 0.005f) {
-                drawRect(color = Color.Black.copy(alpha = darknessAlpha))
-            }
-
-            // Directional Tungsten Spotlight Cone radiating upward from the capsule
-            val lightFactor = (controls.light * bloom).coerceIn(0f, 1.35f)
-            if (lightFactor > 0.01f) {
-                val reachPx = (size.height * 0.56f * controls.reach).coerceIn(120f, size.height * 1.15f)
-                val coneTopY = (sy - reachPx).coerceAtLeast(-size.height * 0.2f)
-                val baseApertureHalf = 14.dp.toPx() * controls.size
-                val topHalfWidth = baseApertureHalf + reachPx * 0.58f * controls.spread
-
-                spotlightBeamPath.reset()
-                spotlightBeamPath.moveTo(sx - baseApertureHalf, sy)
-                spotlightBeamPath.lineTo(sx - topHalfWidth, coneTopY)
-                spotlightBeamPath.lineTo(sx + topHalfWidth, coneTopY)
-                spotlightBeamPath.lineTo(sx + baseApertureHalf, sy)
-                spotlightBeamPath.close()
-
-                val fallNorm = controls.fall.coerceIn(0.2f, 2.0f)
-                val midStop = (0.48f / fallNorm.pow(0.55f)).coerceIn(0.14f, 0.78f)
-                val coreAlpha = (if (colors.isDark) 0.44f else 0.18f) * lightFactor
-                val midAlpha = (if (colors.isDark) 0.16f else 0.07f) * lightFactor
-
-                drawPath(
-                    path = spotlightBeamPath,
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        (1f - midStop) to colors.spotlightMid.copy(alpha = midAlpha.coerceIn(0f, 0.6f)),
-                        1.0f to colors.spotlightCore.copy(alpha = coreAlpha.coerceIn(0f, 0.75f)),
-                        startY = coneTopY,
-                        endY = sy
-                    )
-                )
-
-                // Soft radial tungsten pool right above the emitter
-                val coreRadius = (135.dp.toPx() * controls.spread.coerceIn(0.4f, 1.5f)).coerceAtLeast(60f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.spotlightCore.copy(alpha = (coreAlpha * 0.92f).coerceIn(0f, 0.65f)),
-                            colors.spotlightMid.copy(alpha = (midAlpha * 0.75f).coerceIn(0f, 0.35f)),
-                            Color.Transparent
-                        ),
-                        center = Offset(sx, sy - 8.dp.toPx()),
-                        radius = coreRadius
-                    ),
-                    radius = coreRadius,
-                    center = Offset(sx, sy - 8.dp.toPx())
-                )
-            }
-
-            // Atmospheric motes & striker sparks illuminated by the live beam
-            physicsEngine.drawParticles(
-                drawScope = this,
-                moteColor = colors.spotlightCore,
-                sparkColor = colors.capsuleAccent,
-                isDarkTheme = colors.isDark
-            )
-        }
-
-        // Layer 1 & 2: Interactive Writing Surface + Docked Controls with IME padding
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (hostedInPager) Modifier else Modifier.safeDrawingPadding())
                 .imePadding()
         ) {
-            if (hostedInPager) {
+            // Subtle status strip above the physical paper sheet (no borders)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        BasicText(
-                            text = "TYPEWRITER SHEET",
-                            style = typography.controlLabel.copy(color = colors.inkMuted)
-                        )
-                        if (autosaveStatus != AutosaveStatus.IDLE) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (autosaveStatus == AutosaveStatus.SAVING) {
-                                            colors.capsuleAccent
-                                        } else {
-                                            colors.inkMuted.copy(alpha = 0.65f)
-                                        }
-                                    )
-                            )
-                            BasicText(
-                                text = autosaveStatus.label,
-                                style = typography.controlLabel.copy(
-                                    color = if (autosaveStatus == AutosaveStatus.SAVING) {
+                    if (autosaveStatus != AutosaveStatus.IDLE) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (autosaveStatus == AutosaveStatus.SAVING) {
                                         colors.capsuleAccent
                                     } else {
-                                        colors.inkMuted
+                                        colors.inkMuted.copy(alpha = 0.7f)
                                     }
                                 )
-                            )
-                        }
-                        val fmtInteraction = remember { MutableInteractionSource() }
+                        )
                         BasicText(
-                            text = if (isFormattingToolbarVisible) "FMT·ON" else "FMT·OFF",
+                            text = autosaveStatus.label,
                             style = typography.controlLabel.copy(
-                                color = if (isFormattingToolbarVisible) colors.capsuleAccent else colors.inkSecondary
+                                color = if (autosaveStatus == AutosaveStatus.SAVING) {
+                                    colors.capsuleAccent
+                                } else {
+                                    colors.inkMuted
+                                }
+                            )
+                        )
+                    }
+                    val fmtInteraction = remember { MutableInteractionSource() }
+                    BasicText(
+                        text = if (isFormattingToolbarVisible) "FMT" else "CLEAN",
+                        style = typography.controlLabel.copy(
+                            color = if (isFormattingToolbarVisible) colors.inkSecondary else colors.capsuleAccent
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(
+                                interactionSource = fmtInteraction,
+                                indication = null,
+                                role = Role.Switch,
+                                onClick = { isFormattingToolbarVisible = !isFormattingToolbarVisible }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    if (notesRepository != null && loadedNoteId != null) {
+                        val pinInteraction = remember { MutableInteractionSource() }
+                        BasicText(
+                            text = if (isCurrentNoteNotificationPinned) "TRAY·ON" else "PIN·TRAY",
+                            style = typography.controlLabel.copy(
+                                color = if (isCurrentNoteNotificationPinned) colors.capsuleAccent else colors.inkMuted
                             ),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable(
-                                    interactionSource = fmtInteraction,
+                                    interactionSource = pinInteraction,
                                     indication = null,
                                     role = Role.Switch,
-                                    onClick = { isFormattingToolbarVisible = !isFormattingToolbarVisible }
+                                    onClick = {
+                                        val id = loadedNoteId ?: return@clickable
+                                        scope.launch { notesRepository.toggleNotificationPin(id) }
+                                    }
                                 )
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
                         )
-                        if (notesRepository != null && loadedNoteId != null) {
-                            val pinInteraction = remember { MutableInteractionSource() }
-                            BasicText(
-                                text = if (isCurrentNoteNotificationPinned) "TRAY·PINNED" else "PIN·TRAY",
-                                style = typography.controlLabel.copy(
-                                    color = if (isCurrentNoteNotificationPinned) colors.capsuleAccent else colors.inkSecondary
-                                ),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable(
-                                        interactionSource = pinInteraction,
-                                        indication = null,
-                                        role = Role.Switch,
-                                        onClick = {
-                                            val id = loadedNoteId ?: return@clickable
-                                            scope.launch { notesRepository.toggleNotificationPin(id) }
-                                        }
-                                    )
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
                     }
-                    BasicText(
-                        text = "$wordCount W · $charCount C",
-                        style = typography.numericValue.copy(color = colors.inkSecondary)
-                    )
                 }
-            } else {
-                EditorTopHeader(
-                    wordCount = wordCount,
-                    charCount = charCount,
-                    themeMode = themeMode,
-                    onToggleTheme = onToggleTheme
+
+                BasicText(
+                    text = "$wordCount W · $charCount C",
+                    style = typography.numericValue.copy(color = colors.inkSecondary)
                 )
             }
 
+            // Physical Vintage Paper Sheet (~90% width, adapting height to viewport/IME)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { viewportSize = it }
-                    .onGloballyPositioned { viewportCoords = it }
+                    .padding(top = 4.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
-                // Scrollable native BasicTextField sheet
-                Column(
+                PhysicalPaperSheet(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .fillMaxWidth(0.90f)
+                        .fillMaxHeight()
+                        .onSizeChanged { paperSize = it }
+                        .onGloballyPositioned { paperCoords = it }
                 ) {
-                    EditorialTextField(
-                        value = titleValue,
-                        onValueChange = { next ->
-                            titleValue = handlePlainFieldChange(
-                                fieldId = EditorFieldId.TITLE,
-                                previousValue = titleValue,
-                                newValue = next
-                            )
-                        },
-                        placeholder = "Untitled Note",
-                        textStyle = typography.title.copy(color = colors.inkPrimary),
-                        placeholderColor = colors.inkMuted,
-                        cursorColor = colors.caretColor,
-                        imeAction = ImeAction.Next,
-                        onLayout = { titleLayout = it },
-                        onPositioned = { titleCoords = it },
-                        onFocused = { activeField = EditorFieldId.TITLE }
+                    // Clipped inside paper bounds: Soft Spotlight + Rail + Carriage + Web Filaments + Stars
+                    PaperTypewriterAtmosphereLayer(
+                        physicsEngine = physicsEngine,
+                        controlsProvider = { localSettings }
                     )
 
-                    EditorialTextField(
-                        value = subtitleValue,
-                        onValueChange = { next ->
-                            subtitleValue = handlePlainFieldChange(
-                                fieldId = EditorFieldId.SUBTITLE,
-                                previousValue = subtitleValue,
-                                newValue = next
-                            )
-                        },
-                        placeholder = "Optional subtitle or scene note...",
-                        textStyle = typography.subtitle.copy(color = colors.inkSecondary),
-                        placeholderColor = colors.inkMuted,
-                        cursorColor = colors.caretColor,
-                        imeAction = ImeAction.Next,
-                        onLayout = { subtitleLayout = it },
-                        onPositioned = { subtitleCoords = it },
-                        onFocused = { activeField = EditorFieldId.SUBTITLE }
-                    )
-
-                    Box(
+                    // Native BasicTextField writing sheet printed onto the paper
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.32f)
-                            .height(1.dp)
-                            .background(colors.hairlineBorder.copy(alpha = 0.7f))
-                    )
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EditorialTextField(
+                            value = titleValue,
+                            onValueChange = { next ->
+                                titleValue = handlePlainFieldChange(
+                                    fieldId = EditorFieldId.TITLE,
+                                    previousValue = titleValue,
+                                    newValue = next
+                                )
+                            },
+                            placeholder = "Write a love note?",
+                            textStyle = typography.title.copy(
+                                color = colors.inkPrimary,
+                                shadow = inkShadow
+                            ),
+                            placeholderColor = colors.inkMuted,
+                            cursorColor = colors.caretColor,
+                            imeAction = ImeAction.Next,
+                            onLayout = { titleLayout = it },
+                            onPositioned = { titleCoords = it },
+                            onFocused = { activeField = EditorFieldId.TITLE }
+                        )
 
-                    val latestBodyDoc by rememberUpdatedState(bodyDoc)
-                    val latestBodyValue by rememberUpdatedState(bodyValue)
-                    val latestBodyLayout by rememberUpdatedState(bodyLayout)
-                    val checklistTapModifier = Modifier.pointerInput(viewConfiguration) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial
-                            )
-                            val downPos = down.position
-                            val downTime = down.uptimeMillis
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    val movedDist = (change.position - downPos).getDistance()
-                                    val elapsed = change.uptimeMillis - downTime
-                                    val layout = latestBodyLayout
-                                    if (movedDist < viewConfiguration.touchSlop && elapsed < 320L && layout != null) {
-                                        val tappedOffset = layout.getOffsetForPosition(change.position)
-                                        val doc = latestBodyDoc
-                                        if (RichTextController.isOffsetOnChecklistCheckbox(doc.text, tappedOffset)) {
-                                            val toggled = RichTextController.toggleChecklistAtOffset(
-                                                doc = doc,
-                                                offset = tappedOffset,
-                                                currentSelection = latestBodyValue.selection
-                                            )
-                                            if (toggled != null) {
-                                                change.consume()
-                                                commitRichBodyMutation(
-                                                    newDoc = toggled.document,
-                                                    newSelection = toggled.selection
+                        EditorialTextField(
+                            value = subtitleValue,
+                            onValueChange = { next ->
+                                subtitleValue = handlePlainFieldChange(
+                                    fieldId = EditorFieldId.SUBTITLE,
+                                    previousValue = subtitleValue,
+                                    newValue = next
+                                )
+                            },
+                            placeholder = "Optional subtitle...",
+                            textStyle = typography.subtitle.copy(
+                                color = colors.inkSecondary,
+                                shadow = inkShadow
+                            ),
+                            placeholderColor = colors.inkMuted.copy(alpha = 0.72f),
+                            cursorColor = colors.caretColor,
+                            imeAction = ImeAction.Next,
+                            onLayout = { subtitleLayout = it },
+                            onPositioned = { subtitleCoords = it },
+                            onFocused = { activeField = EditorFieldId.SUBTITLE }
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        val latestBodyDoc by rememberUpdatedState(bodyDoc)
+                        val latestBodyValue by rememberUpdatedState(bodyValue)
+                        val latestBodyLayout by rememberUpdatedState(bodyLayout)
+                        val checklistTapModifier = Modifier.pointerInput(viewConfiguration) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial
+                                )
+                                val downPos = down.position
+                                val downTime = down.uptimeMillis
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        val movedDist = (change.position - downPos).getDistance()
+                                        val elapsed = change.uptimeMillis - downTime
+                                        val layout = latestBodyLayout
+                                        if (movedDist < viewConfiguration.touchSlop && elapsed < 320L && layout != null) {
+                                            val tappedOffset = layout.getOffsetForPosition(change.position)
+                                            val doc = latestBodyDoc
+                                            if (RichTextController.isOffsetOnChecklistCheckbox(doc.text, tappedOffset)) {
+                                                val toggled = RichTextController.toggleChecklistAtOffset(
+                                                    doc = doc,
+                                                    offset = tappedOffset,
+                                                    currentSelection = latestBodyValue.selection
                                                 )
+                                                if (toggled != null) {
+                                                    change.consume()
+                                                    commitRichBodyMutation(
+                                                        newDoc = toggled.document,
+                                                        newSelection = toggled.selection
+                                                    )
+                                                }
                                             }
                                         }
+                                        break
                                     }
-                                    break
                                 }
                             }
                         }
+
+                        EditorialTextField(
+                            value = bodyValue,
+                            onValueChange = ::handleBodyChange,
+                            placeholder = "Begin here.",
+                            textStyle = typography.body.copy(
+                                color = colors.inkPrimary,
+                                shadow = inkShadow
+                            ),
+                            placeholderColor = colors.inkMuted,
+                            cursorColor = colors.caretColor,
+                            imeAction = ImeAction.Default,
+                            minHeightDp = 220,
+                            extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
+                            onLayout = { bodyLayout = it },
+                            onPositioned = { bodyCoords = it },
+                            onFocused = { activeField = EditorFieldId.BODY }
+                        )
+
+                        Spacer(modifier = Modifier.height(88.dp))
                     }
-
-                    EditorialTextField(
-                        value = bodyValue,
-                        onValueChange = ::handleBodyChange,
-                        placeholder = "Begin typing here.",
-                        textStyle = typography.body.copy(color = colors.inkPrimary),
-                        placeholderColor = colors.inkMuted,
-                        cursorColor = colors.caretColor,
-                        imeAction = ImeAction.Default,
-                        minHeightDp = 220,
-                        extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
-                        onLayout = { bodyLayout = it },
-                        onPositioned = { bodyCoords = it },
-                        onFocused = { activeField = EditorFieldId.BODY }
-                    )
-
-                    // Extra paper feed clearance so active typing lines stay above the rail
-                    Spacer(modifier = Modifier.height(124.dp))
                 }
-
-                // Non-interactive Mechanical Rail & Physics-Driven Capsule Layer (touch passthrough)
-                MechanicalRailAndCapsuleLayer(
-                    physicsEngine = physicsEngine,
-                    indicatorScaleProvider = { localSettings.size },
-                    lightIntensityProvider = { localSettings.light },
-                    onRailPositioned = { railCoords = it },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 14.dp)
-                )
             }
 
             val bodyOffset = bodyValue.selection.end
@@ -992,7 +881,7 @@ fun HomeEditorScreen(
                 null
             }
 
-            // Toggleable Compact Vintage Formatting Toolbar docked above keyboard / control deck
+            // Minimal Vintage Formatting Bar + Studio Optics Sheet Trigger (no 6-slider dashboard)
             VintageFormattingToolbar(
                 visible = isFormattingToolbarVisible,
                 isBodyFocused = activeField == EditorFieldId.BODY,
@@ -1002,6 +891,7 @@ fun HomeEditorScreen(
                 activeInlineStyles = currentInlineStyles,
                 currentListKind = currentListKind,
                 detectedLinkAtCursor = detectedLinkAtCursor,
+                hapticsEnabled = studioPreferences.hapticsEnabled,
                 onUndo = {
                     undoRedoManager.undo(captureSnapshot())?.let(::applyHistorySnapshot)
                 },
@@ -1046,104 +936,37 @@ fun HomeEditorScreen(
                 onOpenLink = { url ->
                     runCatching { uriHandler.openUri(url) }
                 },
+                onOpenStudioSheet = { isStudioSheetVisible = true },
                 onToolbarScrollActiveChange = onToolbarScrollActiveChange
             )
-
-            // Compact Mechanical Control Panel
-            MechanicalControlPanel(
-                settings = localSettings,
-                hapticsEnabled = studioPreferences.hapticsEnabled,
-                onParameterChange = { param, nextValue ->
-                    localSettings = localSettings.withValue(param, nextValue)
-                    scope.launch {
-                        controlsDataStore.saveParameter(param, nextValue)
-                    }
-                },
-                onParameterReset = { param ->
-                    localSettings = localSettings.withValue(param, param.defaultValue)
-                    scope.launch {
-                        controlsDataStore.saveParameter(param, param.defaultValue)
-                    }
-                },
-                onToggleExpanded = {
-                    val nextExpanded = !localSettings.isPanelExpanded
-                    localSettings = localSettings.copy(isPanelExpanded = nextExpanded)
-                    scope.launch {
-                        controlsDataStore.savePanelExpanded(nextExpanded)
-                    }
-                },
-                onDragActiveChange = { active ->
-                    isDraggingSlider = active
-                    onSliderDragActiveChange(active)
-                }
-            )
         }
     }
-}
 
-@Composable
-private fun EditorTopHeader(
-    wordCount: Int,
-    charCount: Int,
-    themeMode: TypecraftThemeMode,
-    onToggleTheme: () -> Unit
-) {
-    val colors = TypecraftTheme.colors
-    val typography = TypecraftTheme.typography
-    val interaction = remember { MutableInteractionSource() }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BasicText(
-            text = "TYPECRAFT // STUDIO",
-            style = typography.metadata.copy(color = colors.inkSecondary)
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BasicText(
-                text = "$wordCount W · $charCount C",
-                style = typography.numericValue.copy(color = colors.inkSecondary)
-            )
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.railMetalBase)
-                    .border(1.dp, colors.railMetalHighlight.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Switch,
-                        onClick = onToggleTheme
-                    )
-                    .semantics {
-                        contentDescription = "Toggle theme from ${themeMode.displayName}"
-                    }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.capsuleAccent)
-                )
-                BasicText(
-                    text = if (themeMode == TypecraftThemeMode.CINEMATIC_DARK) "DARK" else "PAPER",
-                    style = typography.controlLabel.copy(color = colors.inkPrimary)
-                )
+    // Advanced 6-slider Studio Controls in an on-demand collapsible Bottom Sheet
+    StudioControlsBottomSheet(
+        visible = isStudioSheetVisible,
+        settings = localSettings,
+        hapticsEnabled = studioPreferences.hapticsEnabled,
+        onParameterChange = { param, nextValue ->
+            localSettings = localSettings.withValue(param, nextValue)
+            scope.launch {
+                controlsDataStore.saveParameter(param, nextValue)
             }
-        }
-    }
+        },
+        onParameterReset = { param ->
+            localSettings = localSettings.withValue(param, param.defaultValue)
+            scope.launch {
+                controlsDataStore.saveParameter(param, param.defaultValue)
+            }
+        },
+        onResetAll = {
+            localSettings = EditorControlSettings(isPanelExpanded = localSettings.isPanelExpanded)
+            scope.launch {
+                controlsDataStore.resetAllToDefaults()
+            }
+        },
+        onDismiss = { isStudioSheetVisible = false }
+    )
 }
 
 @Composable
@@ -1151,7 +974,7 @@ private fun EditorialTextField(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     placeholder: String,
-    textStyle: androidx.compose.ui.text.TextStyle,
+    textStyle: TextStyle,
     placeholderColor: Color,
     cursorColor: Color,
     imeAction: ImeAction,
@@ -1190,282 +1013,6 @@ private fun EditorialTextField(
                 innerTextField()
             }
         }
-    )
-}
-
-/**
- * Non-interactive brushed-metal horizontal rail and physics-driven typewriter striker capsule.
- * Reads animated coordinates exclusively in `graphicsLayer` and `Canvas` draw phase.
- */
-@Composable
-private fun MechanicalRailAndCapsuleLayer(
-    physicsEngine: MechanicalPhysicsEngine,
-    indicatorScaleProvider: () -> Float,
-    lightIntensityProvider: () -> Float,
-    onRailPositioned: (LayoutCoordinates) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = TypecraftTheme.colors
-    val density = LocalDensity.current
-    val capsuleWidth = 46.dp
-    val capsuleHeight = 46.dp
-    val capsuleHalfWidthPx = with(density) { (capsuleWidth * 0.5f).toPx() }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        // Horizontal Brushed-Metal Mechanical Rail
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(10.dp)
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 2.dp)
-                .onGloballyPositioned(onRailPositioned)
-        ) {
-            val railHeight = size.height
-            val corner = CornerRadius(railHeight * 0.5f, railHeight * 0.5f)
-
-            // Directional shadow under the rail
-            drawRoundRect(
-                color = colors.railMetalShadow,
-                topLeft = Offset(0f, 3.dp.toPx()),
-                size = Size(size.width, railHeight),
-                cornerRadius = corner
-            )
-
-            // Brushed steel body
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        colors.railMetalHighlight,
-                        colors.railMetalBase,
-                        colors.railMetalShadow
-                    )
-                ),
-                topLeft = Offset.Zero,
-                size = Size(size.width, railHeight),
-                cornerRadius = corner
-            )
-
-            // Recessed precision guide groove along the rail
-            val grooveY = railHeight * 0.5f
-            drawLine(
-                color = colors.surfaceInset.copy(alpha = 0.75f),
-                start = Offset(10.dp.toPx(), grooveY),
-                end = Offset((size.width - 10.dp.toPx()).coerceAtLeast(10.dp.toPx()), grooveY),
-                strokeWidth = 1.3.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-
-            // Subtle carriage scale ticks
-            val tickSpacing = 18.dp.toPx()
-            var x = 18.dp.toPx()
-            while (x < size.width - 18.dp.toPx()) {
-                drawLine(
-                    color = colors.railMetalHighlight.copy(alpha = 0.45f),
-                    start = Offset(x, 1.dp.toPx()),
-                    end = Offset(x, 2.5.dp.toPx()),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-                x += tickSpacing
-            }
-        }
-
-        // Moving Mechanical Capsule / Typewriter Striker Head (graphicsLayer driven)
-        Canvas(
-            modifier = Modifier
-                .width(capsuleWidth)
-                .height(capsuleHeight)
-                .align(Alignment.BottomStart)
-                .graphicsLayer {
-                    translationX = physicsEngine.capsuleXProvider() - capsuleHalfWidthPx
-                    translationY = physicsEngine.recoilOffsetYProvider()
-                    rotationZ = physicsEngine.recoilTiltDegProvider()
-                    val scale = (physicsEngine.recoilScaleProvider() * indicatorScaleProvider())
-                        .coerceIn(0.45f, 1.85f)
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(0.5f, 0.88f)
-                }
-        ) {
-            val cx = size.width * 0.5f
-            val bloom = (physicsEngine.spotlightBloomProvider() * lightIntensityProvider())
-                .coerceIn(0f, 1.5f)
-
-            // Typewriter striker T-head pointing toward the active line
-            val hammerTop = 4.dp.toPx()
-            val hammerWidth = 14.dp.toPx()
-            val hammerHeight = 3.2.dp.toPx()
-            val stemWidth = 3.6.dp.toPx()
-            val carriageTop = 19.dp.toPx()
-            val carriageWidth = 30.dp.toPx()
-            val carriageHeight = 20.dp.toPx()
-
-            // Striker shadow
-            drawRoundRect(
-                color = colors.railMetalShadow,
-                topLeft = Offset(cx - stemWidth * 0.5f + 1.dp.toPx(), hammerTop + 2.dp.toPx()),
-                size = Size(stemWidth, carriageTop - hammerTop),
-                cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-            )
-
-            // Striker stem
-            drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        colors.railMetalHighlight,
-                        colors.capsuleBody,
-                        colors.railMetalShadow
-                    ),
-                    startX = cx - stemWidth * 0.5f,
-                    endX = cx + stemWidth * 0.5f
-                ),
-                topLeft = Offset(cx - stemWidth * 0.5f, hammerTop),
-                size = Size(stemWidth, carriageTop - hammerTop + 2.dp.toPx()),
-                cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-            )
-
-            // Striker T-bar head
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(colors.railMetalHighlight, colors.capsuleBody),
-                    startY = hammerTop,
-                    endY = hammerTop + hammerHeight
-                ),
-                topLeft = Offset(cx - hammerWidth * 0.5f, hammerTop),
-                size = Size(hammerWidth, hammerHeight),
-                cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-            )
-
-            // Machined carriage housing riding on the rail
-            val bodyLeft = cx - carriageWidth * 0.5f
-            val bodyCorner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-
-            drawRoundRect(
-                color = colors.railMetalShadow,
-                topLeft = Offset(bodyLeft, carriageTop + 2.5.dp.toPx()),
-                size = Size(carriageWidth, carriageHeight),
-                cornerRadius = bodyCorner
-            )
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        colors.railMetalHighlight,
-                        colors.capsuleBody,
-                        colors.railMetalBase
-                    ),
-                    startY = carriageTop,
-                    endY = carriageTop + carriageHeight
-                ),
-                topLeft = Offset(bodyLeft, carriageTop),
-                size = Size(carriageWidth, carriageHeight),
-                cornerRadius = bodyCorner
-            )
-
-            // Brushed top specular bevel
-            drawLine(
-                color = colors.railMetalHighlight.copy(alpha = 0.85f),
-                start = Offset(bodyLeft + 5.dp.toPx(), carriageTop + 1.2.dp.toPx()),
-                end = Offset(bodyLeft + carriageWidth - 5.dp.toPx(), carriageTop + 1.2.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-
-            // Tungsten emitter jewel & halo
-            val lensCenter = Offset(cx, carriageTop + carriageHeight * 0.45f)
-            if (bloom > 0.02f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.capsuleGlow.copy(alpha = (0.7f * bloom).coerceIn(0f, 0.9f)),
-                            Color.Transparent
-                        ),
-                        center = lensCenter,
-                        radius = 12.dp.toPx()
-                    ),
-                    radius = 12.dp.toPx(),
-                    center = lensCenter
-                )
-            }
-            drawCircle(
-                color = colors.capsuleAccent,
-                radius = 2.8.dp.toPx(),
-                center = lensCenter
-            )
-        }
-    }
-}
-
-/**
- * Procedural translucent smoke/web wisps cached per viewport size and modulated by the
- * moving tungsten beam without per-frame Path allocations or blur bitmaps.
- */
-@Composable
-private fun ProceduralSmokeWebOverlay(
-    spotlightXProvider: () -> Float,
-    railYProvider: () -> Float,
-    controlsProvider: () -> EditorControlSettings,
-    isDark: Boolean,
-    tint: Color
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val wisps = List(14) { index ->
-                    val seed = index * 1.37f
-                    val baseY = h * (0.36f + (index % 7) * 0.075f)
-                    val path = Path().apply {
-                        val startX = -w * 0.08f
-                        moveTo(startX, baseY)
-                        val segments = 5
-                        val segW = (w * 1.16f) / segments
-                        for (s in 0 until segments) {
-                            val x0 = startX + s * segW
-                            val x1 = x0 + segW * 0.5f
-                            val x2 = x0 + segW
-                            val wave1 = sin(seed + s * 1.15f) * (18f + (index % 4) * 9f)
-                            val wave2 = cos(seed * 0.7f + s * 1.45f) * (14f + (index % 3) * 8f)
-                            quadraticTo(x1, baseY + wave1, x2, baseY + wave2)
-                        }
-                    }
-                    path to (1.1f + (index % 4) * 0.6f)
-                }
-
-                onDrawBehind {
-                    val controls = controlsProvider()
-                    val sx = spotlightXProvider()
-                    val sy = railYProvider()
-                    val baseAlpha = (if (isDark) 0.055f else 0.028f) * controls.light.coerceIn(0.1f, 1f)
-                    if (baseAlpha <= 0.002f) return@onDrawBehind
-
-                    val beamRadius = (w * 0.52f * controls.spread.coerceIn(0.4f, 1.5f)).coerceAtLeast(120f)
-                    val smokeBrush = Brush.radialGradient(
-                        colors = listOf(
-                            tint.copy(alpha = baseAlpha),
-                            tint.copy(alpha = baseAlpha * 0.35f),
-                            Color.Transparent
-                        ),
-                        center = Offset(sx, sy - h * 0.12f),
-                        radius = beamRadius
-                    )
-
-                    for ((path, strokeWidth) in wisps) {
-                        drawPath(
-                            path = path,
-                            brush = smokeBrush,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
-                    }
-                }
-            }
     )
 }
 
