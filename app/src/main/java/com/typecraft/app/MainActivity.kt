@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
         val app = application as TypecraftApplication
         val themeManager = app.themeManager
         val controlsDataStore = app.editorControlsDataStore
+        val draftDataStore = app.activeDraftDataStore
 
         setContent {
             val themeMode by themeManager.themeMode.collectAsStateWithLifecycle()
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
                 TypecraftTheme(themeMode = themeMode) {
                     TypecraftStudioPagerHost(
                         controlsDataStore = controlsDataStore,
+                        draftDataStore = draftDataStore,
                         themeMode = themeMode,
                         onSelectTheme = themeManager::setTheme,
                         onToggleTheme = themeManager::toggleTheme

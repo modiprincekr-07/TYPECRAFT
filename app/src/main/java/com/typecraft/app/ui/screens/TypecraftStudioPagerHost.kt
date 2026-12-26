@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.ui.components.PaperGrainOverlay
 import com.typecraft.app.ui.components.TypecraftPage
@@ -47,8 +48,9 @@ import kotlinx.coroutines.launch
 internal fun shouldEnablePagerSwipe(
     isSliderDragging: Boolean,
     isSelectionActive: Boolean,
-    isEditorVerticalScrolling: Boolean
-): Boolean = !isSliderDragging && !isSelectionActive && !isEditorVerticalScrolling
+    isEditorVerticalScrolling: Boolean,
+    isToolbarScrolling: Boolean = false
+): Boolean = !isSliderDragging && !isSelectionActive && !isEditorVerticalScrolling && !isToolbarScrolling
 
 /**
  * Home-first [HorizontalPager] architecture anchored on Page 1 ([HomeEditorScreen]),
@@ -58,6 +60,7 @@ internal fun shouldEnablePagerSwipe(
 @Composable
 fun TypecraftStudioPagerHost(
     controlsDataStore: EditorControlsDataStore,
+    draftDataStore: ActiveDraftDataStore,
     themeMode: TypecraftThemeMode,
     onSelectTheme: (TypecraftThemeMode) -> Unit,
     onToggleTheme: () -> Unit,
@@ -76,11 +79,13 @@ fun TypecraftStudioPagerHost(
     var isSliderDragging by remember { mutableStateOf(false) }
     var isSelectionActive by remember { mutableStateOf(false) }
     var isEditorVerticalScrolling by remember { mutableStateOf(false) }
+    var isToolbarScrolling by remember { mutableStateOf(false) }
 
     val pagerSwipeEnabled = shouldEnablePagerSwipe(
         isSliderDragging = isSliderDragging,
         isSelectionActive = isSelectionActive,
-        isEditorVerticalScrolling = isEditorVerticalScrolling
+        isEditorVerticalScrolling = isEditorVerticalScrolling,
+        isToolbarScrolling = isToolbarScrolling
     )
 
     // Dismiss IME cleanly when navigating away from the Editor
@@ -186,12 +191,14 @@ fun TypecraftStudioPagerHost(
                     TypecraftPage.PINNED.index -> PinnedVaultScreen()
                     TypecraftPage.TYPE.index -> HomeEditorScreen(
                         controlsDataStore = controlsDataStore,
+                        draftDataStore = draftDataStore,
                         themeMode = themeMode,
                         onToggleTheme = onToggleTheme,
                         hostedInPager = true,
                         onSliderDragActiveChange = { active -> isSliderDragging = active },
                         onSelectionActiveChange = { active -> isSelectionActive = active },
-                        onVerticalScrollActiveChange = { active -> isEditorVerticalScrolling = active }
+                        onVerticalScrollActiveChange = { active -> isEditorVerticalScrolling = active },
+                        onToolbarScrollActiveChange = { active -> isToolbarScrolling = active }
                     )
                     TypecraftPage.ARCHIVE.index -> LibraryScreen()
                     TypecraftPage.SETTINGS.index -> SettingsScreen(

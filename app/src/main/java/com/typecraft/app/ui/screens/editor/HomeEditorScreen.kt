@@ -5,12 +5,15 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,29 +54,44 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlParam
 import com.typecraft.app.data.local.EditorControlSettings
 import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.engine.editor.CaretTracker
+import com.typecraft.app.engine.editor.EditorHistorySnapshot
+import com.typecraft.app.engine.editor.HeadingLevel
+import com.typecraft.app.engine.editor.InlineStyleType
+import com.typecraft.app.engine.editor.LineListKind
+import com.typecraft.app.engine.editor.RichDocumentData
+import com.typecraft.app.engine.editor.RichNoteDraft
+import com.typecraft.app.engine.editor.RichTextController
+import com.typecraft.app.engine.editor.UndoRedoManager
 import com.typecraft.app.engine.physics.MechanicalPhysicsEngine
 import com.typecraft.app.engine.physics.MechanicalTuningParams
 import com.typecraft.app.engine.physics.rememberMechanicalPhysicsEngine
 import com.typecraft.app.ui.components.MechanicalControlPanel
 import com.typecraft.app.ui.components.PaperGrainOverlay
+import com.typecraft.app.ui.components.VintageFormattingToolbar
 import com.typecraft.app.ui.theme.TypecraftTheme
 import com.typecraft.app.ui.theme.TypecraftThemeMode
 import kotlin.math.abs
@@ -80,6 +99,8 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class EditorFieldId {
@@ -101,16 +122,20 @@ fun HomeEditorScreen(
     controlsDataStore: EditorControlsDataStore,
     themeMode: TypecraftThemeMode,
     onToggleTheme: () -> Unit,
+    draftDataStore: ActiveDraftDataStore? = null,
     hostedInPager: Boolean = false,
     onSliderDragActiveChange: (Boolean) -> Unit = {},
     onSelectionActiveChange: (Boolean) -> Unit = {},
     onVerticalScrollActiveChange: (Boolean) -> Unit = {},
+    onToolbarScrollActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val uriHandler = LocalUriHandler.current
+    val viewConfiguration = LocalViewConfiguration.current
 
     val persistedSettings by controlsDataStore.settingsFlow.collectAsStateWithLifecycle(
         initialValue = EditorControlSettings()
@@ -131,18 +156,122 @@ fun HomeEditorScreen(
         tuning = MechanicalTuningParams(lightIntensity = localSettings.light)
     )
 
-    // Single source of truth text states
+    // Single source of truth text states + rich document + undo/redo stack
     var titleValue by remember { mutableStateOf(TextFieldValue("")) }
     var subtitleValue by remember { mutableStateOf(TextFieldValue("")) }
+    var bodyDoc by remember { mutableStateOf(RichDocumentData()) }
     var bodyValue by remember { mutableStateOf(TextFieldValue("")) }
     var activeField by remember { mutableStateOf(EditorFieldId.BODY) }
+    var activeTypingStyles by remember { mutableStateOf(emptySet<InlineStyleType>()) }
+    var isFormattingToolbarVisible by remember { mutableStateOf(true) }
+    var hasHydratedDraft by remember { mutableStateOf(draftDataStore == null) }
+
+    val undoRedoManager = remember { UndoRedoManager() }
+    var canUndo by remember { mutableStateOf(false) }
+    var canRedo by remember { mutableStateOf(false) }
+    var lastLineByField by remember { mutableStateOf(emptyMap<EditorFieldId, Int>()) }
+    var editGeneration by remember { mutableIntStateOf(0) }
+
+    fun syncHistoryFlags() {
+        canUndo = undoRedoManager.canUndo
+        canRedo = undoRedoManager.canRedo
+    }
+
+    fun captureSnapshot(): EditorHistorySnapshot = EditorHistorySnapshot(
+        title = titleValue.text,
+        titleSelectionStart = titleValue.selection.start,
+        titleSelectionEnd = titleValue.selection.end,
+        subtitle = subtitleValue.text,
+        subtitleSelectionStart = subtitleValue.selection.start,
+        subtitleSelectionEnd = subtitleValue.selection.end,
+        body = bodyDoc,
+        bodySelectionStart = bodyValue.selection.start,
+        bodySelectionEnd = bodyValue.selection.end,
+        activeFieldKey = activeField.name
+    )
+
+    fun rebuildBodyField(
+        doc: RichDocumentData,
+        selection: TextRange,
+        composition: TextRange? = null
+    ): TextFieldValue = TextFieldValue(
+        annotatedString = RichTextController.buildAnnotatedString(doc, colors),
+        selection = TextRange(
+            start = selection.start.coerceIn(0, doc.text.length),
+            end = selection.end.coerceIn(0, doc.text.length)
+        ),
+        composition = composition?.takeIf {
+            it.start in 0..doc.text.length && it.end in 0..doc.text.length
+        }
+    )
+
+    fun applyHistorySnapshot(snapshot: EditorHistorySnapshot) {
+        titleValue = TextFieldValue(
+            text = snapshot.title,
+            selection = TextRange(
+                snapshot.titleSelectionStart.coerceIn(0, snapshot.title.length),
+                snapshot.titleSelectionEnd.coerceIn(0, snapshot.title.length)
+            )
+        )
+        subtitleValue = TextFieldValue(
+            text = snapshot.subtitle,
+            selection = TextRange(
+                snapshot.subtitleSelectionStart.coerceIn(0, snapshot.subtitle.length),
+                snapshot.subtitleSelectionEnd.coerceIn(0, snapshot.subtitle.length)
+            )
+        )
+        bodyDoc = snapshot.body
+        bodyValue = rebuildBodyField(
+            doc = snapshot.body,
+            selection = TextRange(snapshot.bodySelectionStart, snapshot.bodySelectionEnd)
+        )
+        activeField = EditorFieldId.entries.firstOrNull { it.name == snapshot.activeFieldKey }
+            ?: EditorFieldId.BODY
+        activeTypingStyles = emptySet()
+        syncHistoryFlags()
+        editGeneration++
+    }
+
+    // Hydrate saved rich note draft once on launch
+    LaunchedEffect(draftDataStore) {
+        if (draftDataStore != null && !hasHydratedDraft) {
+            val saved = draftDataStore.draftFlow.first()
+            titleValue = TextFieldValue(saved.title, TextRange(saved.title.length))
+            subtitleValue = TextFieldValue(saved.subtitle, TextRange(saved.subtitle.length))
+            bodyDoc = saved.body
+            bodyValue = rebuildBodyField(saved.body, TextRange(saved.body.text.length))
+            hasHydratedDraft = true
+        }
+    }
+
+    // Re-apply theme colors to body AnnotatedString smoothly when theme changes
+    LaunchedEffect(colors) {
+        if (bodyDoc.text.isNotEmpty()) {
+            bodyValue = rebuildBodyField(
+                doc = bodyDoc,
+                selection = bodyValue.selection,
+                composition = bodyValue.composition
+            )
+        }
+    }
+
+    // Persist rich note draft automatically (debounced) across app restarts
+    LaunchedEffect(hasHydratedDraft, titleValue.text, subtitleValue.text, bodyDoc) {
+        if (draftDataStore != null && hasHydratedDraft) {
+            delay(350L)
+            draftDataStore.saveDraft(
+                RichNoteDraft(
+                    title = titleValue.text,
+                    subtitle = subtitleValue.text,
+                    body = bodyDoc
+                )
+            )
+        }
+    }
 
     var titleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var subtitleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var bodyLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-
-    var lastLineByField by remember { mutableStateOf(emptyMap<EditorFieldId, Int>()) }
-    var editGeneration by remember { mutableIntStateOf(0) }
 
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var viewportCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -194,18 +323,96 @@ fun HomeEditorScreen(
         )
     }
 
-    fun handleFieldChange(
+    fun handlePlainFieldChange(
         fieldId: EditorFieldId,
         previousValue: TextFieldValue,
         newValue: TextFieldValue
     ): TextFieldValue {
         val didTextChange = previousValue.text != newValue.text
         if (didTextChange) {
+            val prevSnapshot = captureSnapshot()
             val isDelete = newValue.text.length < previousValue.text.length
             physicsEngine.triggerKeystrokeRecoil(isDelete = isDelete)
+
+            val nextSnapshot = when (fieldId) {
+                EditorFieldId.TITLE -> prevSnapshot.copy(
+                    title = newValue.text,
+                    titleSelectionStart = newValue.selection.start,
+                    titleSelectionEnd = newValue.selection.end,
+                    activeFieldKey = fieldId.name
+                )
+                EditorFieldId.SUBTITLE -> prevSnapshot.copy(
+                    subtitle = newValue.text,
+                    subtitleSelectionStart = newValue.selection.start,
+                    subtitleSelectionEnd = newValue.selection.end,
+                    activeFieldKey = fieldId.name
+                )
+                EditorFieldId.BODY -> prevSnapshot
+            }
+            undoRedoManager.recordChange(prevSnapshot, nextSnapshot)
+            syncHistoryFlags()
         }
         editGeneration++
         return newValue
+    }
+
+    fun handleBodyChange(incomingValue: TextFieldValue) {
+        val prevSnapshot = captureSnapshot()
+        val prevText = bodyDoc.text
+        val result = RichTextController.applyTextEdit(
+            currentDoc = bodyDoc,
+            previousSelection = bodyValue.selection,
+            incomingValue = incomingValue,
+            activeTypingStyles = activeTypingStyles
+        )
+        val didTextChange = prevText != result.document.text
+        if (didTextChange) {
+            val isDelete = result.document.text.length < prevText.length
+            physicsEngine.triggerKeystrokeRecoil(isDelete = isDelete)
+            val nextSnapshot = prevSnapshot.copy(
+                body = result.document,
+                bodySelectionStart = result.selection.start,
+                bodySelectionEnd = result.selection.end,
+                activeFieldKey = EditorFieldId.BODY.name
+            )
+            undoRedoManager.recordChange(
+                previous = prevSnapshot,
+                next = nextSnapshot,
+                forceCommit = !result.preserveComposition || abs(result.document.text.length - prevText.length) > 3
+            )
+            syncHistoryFlags()
+        }
+        bodyDoc = result.document
+        bodyValue = rebuildBodyField(
+            doc = result.document,
+            selection = result.selection,
+            composition = if (result.preserveComposition) incomingValue.composition else null
+        )
+        editGeneration++
+    }
+
+    fun commitRichBodyMutation(
+        newDoc: RichDocumentData,
+        newSelection: TextRange,
+        triggerFeedback: Boolean = true
+    ) {
+        val prevSnapshot = captureSnapshot()
+        if (newDoc != bodyDoc) {
+            val nextSnapshot = prevSnapshot.copy(
+                body = newDoc,
+                bodySelectionStart = newSelection.start,
+                bodySelectionEnd = newSelection.end,
+                activeFieldKey = EditorFieldId.BODY.name
+            )
+            undoRedoManager.recordChange(prevSnapshot, nextSnapshot, forceCommit = true)
+            syncHistoryFlags()
+            if (triggerFeedback) {
+                physicsEngine.triggerKeystrokeRecoil(isDelete = newDoc.text.length < bodyDoc.text.length)
+            }
+        }
+        bodyDoc = newDoc
+        bodyValue = rebuildBodyField(newDoc, newSelection)
+        editGeneration++
     }
 
     val activeValue = when (activeField) {
@@ -406,10 +613,31 @@ fun HomeEditorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BasicText(
-                        text = "TYPEWRITER SHEET",
-                        style = typography.controlLabel.copy(color = colors.inkMuted)
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicText(
+                            text = "TYPEWRITER SHEET",
+                            style = typography.controlLabel.copy(color = colors.inkMuted)
+                        )
+                        val fmtInteraction = remember { MutableInteractionSource() }
+                        BasicText(
+                            text = if (isFormattingToolbarVisible) "FMT·ON" else "FMT·OFF",
+                            style = typography.controlLabel.copy(
+                                color = if (isFormattingToolbarVisible) colors.capsuleAccent else colors.inkSecondary
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(
+                                    interactionSource = fmtInteraction,
+                                    indication = null,
+                                    role = Role.Switch,
+                                    onClick = { isFormattingToolbarVisible = !isFormattingToolbarVisible }
+                                )
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
                     BasicText(
                         text = "$wordCount W · $charCount C",
                         style = typography.numericValue.copy(color = colors.inkSecondary)
@@ -442,7 +670,7 @@ fun HomeEditorScreen(
                     EditorialTextField(
                         value = titleValue,
                         onValueChange = { next ->
-                            titleValue = handleFieldChange(
+                            titleValue = handlePlainFieldChange(
                                 fieldId = EditorFieldId.TITLE,
                                 previousValue = titleValue,
                                 newValue = next
@@ -461,7 +689,7 @@ fun HomeEditorScreen(
                     EditorialTextField(
                         value = subtitleValue,
                         onValueChange = { next ->
-                            subtitleValue = handleFieldChange(
+                            subtitleValue = handlePlainFieldChange(
                                 fieldId = EditorFieldId.SUBTITLE,
                                 previousValue = subtitleValue,
                                 newValue = next
@@ -484,21 +712,58 @@ fun HomeEditorScreen(
                             .background(colors.hairlineBorder.copy(alpha = 0.7f))
                     )
 
+                    val latestBodyDoc by rememberUpdatedState(bodyDoc)
+                    val latestBodyValue by rememberUpdatedState(bodyValue)
+                    val latestBodyLayout by rememberUpdatedState(bodyLayout)
+                    val checklistTapModifier = Modifier.pointerInput(viewConfiguration) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            val downPos = down.position
+                            val downTime = down.uptimeMillis
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    val movedDist = (change.position - downPos).getDistance()
+                                    val elapsed = change.uptimeMillis - downTime
+                                    val layout = latestBodyLayout
+                                    if (movedDist < viewConfiguration.touchSlop && elapsed < 320L && layout != null) {
+                                        val tappedOffset = layout.getOffsetForPosition(change.position)
+                                        val doc = latestBodyDoc
+                                        if (RichTextController.isOffsetOnChecklistCheckbox(doc.text, tappedOffset)) {
+                                            val toggled = RichTextController.toggleChecklistAtOffset(
+                                                doc = doc,
+                                                offset = tappedOffset,
+                                                currentSelection = latestBodyValue.selection
+                                            )
+                                            if (toggled != null) {
+                                                change.consume()
+                                                commitRichBodyMutation(
+                                                    newDoc = toggled.document,
+                                                    newSelection = toggled.selection
+                                                )
+                                            }
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+
                     EditorialTextField(
                         value = bodyValue,
-                        onValueChange = { next ->
-                            bodyValue = handleFieldChange(
-                                fieldId = EditorFieldId.BODY,
-                                previousValue = bodyValue,
-                                newValue = next
-                            )
-                        },
+                        onValueChange = ::handleBodyChange,
                         placeholder = "Begin typing here.",
                         textStyle = typography.body.copy(color = colors.inkPrimary),
                         placeholderColor = colors.inkMuted,
                         cursorColor = colors.caretColor,
                         imeAction = ImeAction.Default,
                         minHeightDp = 220,
+                        extraModifier = checklistTapModifier,
                         onLayout = { bodyLayout = it },
                         onPositioned = { bodyCoords = it },
                         onFocused = { activeField = EditorFieldId.BODY }
@@ -519,6 +784,77 @@ fun HomeEditorScreen(
                         .padding(bottom = 14.dp)
                 )
             }
+
+            val bodyOffset = bodyValue.selection.end
+            val currentHeading = RichTextController.headingAtOffset(bodyDoc, bodyOffset)
+            val currentInlineStyles = RichTextController.activeInlineStylesAt(
+                doc = bodyDoc,
+                selection = bodyValue.selection,
+                typingStyles = activeTypingStyles
+            )
+            val currentListKind = RichTextController.listKindAtOffset(bodyDoc.text, bodyOffset)
+            val detectedLinkAtCursor = if (activeField == EditorFieldId.BODY) {
+                RichTextController.linkAtOffset(bodyDoc, bodyOffset)
+            } else {
+                null
+            }
+
+            // Toggleable Compact Vintage Formatting Toolbar docked above keyboard / control deck
+            VintageFormattingToolbar(
+                visible = isFormattingToolbarVisible,
+                isBodyFocused = activeField == EditorFieldId.BODY,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                currentHeading = currentHeading,
+                activeInlineStyles = currentInlineStyles,
+                currentListKind = currentListKind,
+                detectedLinkAtCursor = detectedLinkAtCursor,
+                onUndo = {
+                    undoRedoManager.undo(captureSnapshot())?.let(::applyHistorySnapshot)
+                },
+                onRedo = {
+                    undoRedoManager.redo(captureSnapshot())?.let(::applyHistorySnapshot)
+                },
+                onToggleHeading = { level ->
+                    val nextDoc = RichTextController.toggleHeading(
+                        doc = bodyDoc,
+                        selection = bodyValue.selection,
+                        targetLevel = level
+                    )
+                    commitRichBodyMutation(nextDoc, bodyValue.selection)
+                },
+                onToggleInlineStyle = { style ->
+                    val (nextDoc, nextTyping) = RichTextController.toggleInlineStyle(
+                        doc = bodyDoc,
+                        selection = bodyValue.selection,
+                        style = style,
+                        activeTypingStyles = activeTypingStyles
+                    )
+                    activeTypingStyles = nextTyping
+                    commitRichBodyMutation(nextDoc, bodyValue.selection)
+                },
+                onToggleList = { kind ->
+                    val result = RichTextController.toggleList(
+                        doc = bodyDoc,
+                        selection = bodyValue.selection,
+                        targetKind = kind
+                    )
+                    commitRichBodyMutation(result.document, result.selection)
+                },
+                onInsertLink = { url, label ->
+                    val result = RichTextController.applyLink(
+                        doc = bodyDoc,
+                        selection = bodyValue.selection,
+                        rawUrl = url,
+                        optionalLabel = label
+                    )
+                    commitRichBodyMutation(result.document, result.selection)
+                },
+                onOpenLink = { url ->
+                    runCatching { uriHandler.openUri(url) }
+                },
+                onToolbarScrollActiveChange = onToolbarScrollActiveChange
+            )
 
             // Compact Mechanical Control Panel
             MechanicalControlPanel(
@@ -626,6 +962,7 @@ private fun EditorialTextField(
     cursorColor: Color,
     imeAction: ImeAction,
     minHeightDp: Int = 0,
+    extraModifier: Modifier = Modifier,
     onLayout: (TextLayoutResult) -> Unit,
     onPositioned: (LayoutCoordinates) -> Unit,
     onFocused: () -> Unit
@@ -642,7 +979,8 @@ private fun EditorialTextField(
         onTextLayout = onLayout,
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (minHeightDp > 0) Modifier.height(minHeightDp.dp) else Modifier)
+            .then(if (minHeightDp > 0) Modifier.defaultMinSize(minHeight = minHeightDp.dp) else Modifier)
+            .then(extraModifier)
             .onGloballyPositioned(onPositioned)
             .onFocusChanged { state ->
                 if (state.isFocused) onFocused()

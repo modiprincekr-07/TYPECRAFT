@@ -1,6 +1,7 @@
 package com.typecraft.app
 
 import android.app.Application
+import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.data.local.ThemePreferencesDataStore
 import com.typecraft.app.ui.theme.ThemeManager
@@ -18,6 +19,10 @@ class TypecraftApplication : Application() {
 
     val editorControlsDataStore: EditorControlsDataStore by lazy {
         EditorControlsDataStore(applicationContext)
+    }
+
+    val activeDraftDataStore: ActiveDraftDataStore by lazy {
+        ActiveDraftDataStore(applicationContext)
     }
 
     val themeManager: ThemeManager by lazy {
