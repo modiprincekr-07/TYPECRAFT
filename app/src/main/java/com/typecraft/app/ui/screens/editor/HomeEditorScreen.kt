@@ -1,5 +1,7 @@
 package com.typecraft.app.ui.screens.editor
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -91,7 +93,6 @@ import com.typecraft.app.engine.editor.TypewriterInputEvent
 import com.typecraft.app.engine.editor.UndoRedoManager
 import com.typecraft.app.engine.physics.MechanicalTuningParams
 import com.typecraft.app.engine.physics.rememberMechanicalPhysicsEngine
-import com.typecraft.app.ui.components.CustomPaperCaretOverlay
 import com.typecraft.app.ui.components.PaperAtmosphereLightingLayer
 import com.typecraft.app.ui.components.PhysicalPaperSheet
 import com.typecraft.app.ui.components.StudioControlsBottomSheet
@@ -284,6 +285,22 @@ fun HomeEditorScreen(
         editGeneration++
     }
 
+    // Sync external Room edits (e.g., notification checklist check/uncheck) back into live editor
+    LaunchedEffect(observedActiveNote?.note?.contentRich, observedActiveNote?.note?.updatedAt) {
+        val externalNote = observedActiveNote?.note ?: return@LaunchedEffect
+        if (!hasHydratedDraft || externalNote.id != loadedNoteId) return@LaunchedEffect
+        val externalDoc = externalNote.toRichDocument()
+        if (externalDoc != bodyDoc && lastSavedSignature?.third != externalDoc) {
+            bodyDoc = externalDoc
+            bodyValue = rebuildBodyField(
+                doc = externalDoc,
+                selection = bodyValue.selection
+            )
+            lastSavedSignature = Triple(titleValue.text, subtitleValue.text, externalDoc)
+            autosaveStatus = AutosaveStatus.SAVED
+        }
+    }
+
     // Hydrate saved note from Room
     LaunchedEffect(notesRepository, activeNoteId) {
         if (notesRepository != null) {
@@ -411,7 +428,7 @@ fun HomeEditorScreen(
     var bodyLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     var paperCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var contentBoxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var paperContentHeightPx by remember { mutableIntStateOf(0) }
     var titleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var subtitleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var bodyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -419,8 +436,6 @@ fun HomeEditorScreen(
     var titleFocused by remember { mutableStateOf(false) }
     var subtitleFocused by remember { mutableStateOf(false) }
     var bodyFocused by remember { mutableStateOf(false) }
-    val isAnyFieldFocused = titleFocused || subtitleFocused || bodyFocused
-    var lastTypingGeneration by remember { mutableIntStateOf(-1) }
     var lastEnterFeedGeneration by remember { mutableIntStateOf(-1) }
     var lastPaperHeightPx by remember { mutableIntStateOf(0) }
 
@@ -440,9 +455,6 @@ fun HomeEditorScreen(
             physicsEngine.triggerMechanicalInputEvent(inputEvent)
             TypewriterSoundInputClassifier.classifyCommittedEdit(previousValue, newValue)?.let { sound ->
                 soundEngine?.playKeystroke(sound)
-            }
-            if (inputEvent != TypewriterInputEvent.BULK_PASTE) {
-                lastTypingGeneration = editGeneration + 1
             }
             if (inputEvent == TypewriterInputEvent.ENTER) {
                 lastEnterFeedGeneration = editGeneration + 1
@@ -495,9 +507,6 @@ fun HomeEditorScreen(
             }
             physicsEngine.triggerMechanicalInputEvent(effectiveEvent)
             soundType?.let { soundEngine?.playKeystroke(it) }
-            if (effectiveEvent != TypewriterInputEvent.BULK_PASTE) {
-                lastTypingGeneration = editGeneration + 1
-            }
             if (effectiveEvent == TypewriterInputEvent.ENTER) {
                 lastEnterFeedGeneration = editGeneration + 1
             }
@@ -597,17 +606,6 @@ fun HomeEditorScreen(
 
         val isImeOrLayoutResize = lastPaperHeightPx != 0 && paperSize.height != lastPaperHeightPx
         lastPaperHeightPx = paperSize.height
-
-        val cCoords = contentBoxCoords
-        if (cCoords != null && cCoords.isAttached) {
-            val caretInContent = cCoords.localPositionOf(fCoords, Offset(rect.left, rect.top))
-            physicsEngine.updateVisualCaret(
-                targetX = caretInContent.x,
-                targetY = caretInContent.y,
-                lineHeightPx = rect.height,
-                instant = (lastTypingGeneration == editGeneration)
-            )
-        }
 
         val rawScrollDelta = TypewriterStudioCoordinates.computeSafePaperScrollDelta(
             caretTopInPaperY = caretTopInPaper,
@@ -787,23 +785,47 @@ fun HomeEditorScreen(
                 )
             }
 
-            // Upper Stage (Layers 1, 2, 3, 8-upper): Narrow Receipt-Style Paper Sheet strictly above Machine Deck
-            Box(
+            // Upper Stage (Layers 1, 2, 3, 8-upper): Compact bottom-up emerging receipt paper out of platen roller
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(top = 4.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.BottomCenter
             ) {
+                val maxStageHeightDp = maxHeight.coerceAtLeast(136.dp)
+                val minEmergingHeightDp = 148.dp.coerceAtMost(maxStageHeightDp)
+                val contentHeightDp = with(density) { paperContentHeightPx.toDp() }
+                val desiredPaperHeightDp = if (paperContentHeightPx > 0) {
+                    (contentHeightDp + 14.dp).coerceIn(minEmergingHeightDp, maxStageHeightDp)
+                } else {
+                    minEmergingHeightDp
+                }
+                val animatedPaperHeightDp by animateDpAsState(
+                    targetValue = desiredPaperHeightDp,
+                    animationSpec = spring(
+                        dampingRatio = 0.90f,
+                        stiffness = 340f
+                    ),
+                    label = "emergingPaperHeight"
+                )
+                val maxStageHeightPx = with(density) { maxStageHeightDp.toPx() }.coerceAtLeast(1f)
+                val overhangFraction = (
+                    (paperSize.height.toFloat() - maxStageHeightPx * 0.62f) /
+                        (maxStageHeightPx * 0.38f).coerceAtLeast(1f)
+                    ).coerceIn(0f, 1f)
+
                 PhysicalPaperSheet(
                     paperFeedOffsetProvider = physicsEngine.paperFeedOffsetYProvider,
+                    paperGravityDroopProvider = physicsEngine.paperGravityDroopProvider,
+                    topOverhangFractionProvider = { overhangFraction },
                     hasTopScrollSegmentProvider = {
-                        scrollState.value > 8 || bodyDoc.text.count { it == '\n' } >= 2
+                        scrollState.value > 8 || overhangFraction > 0.25f || bodyDoc.text.count { it == '\n' } >= 2
                     },
                     modifier = Modifier
                         .fillMaxWidth(TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION)
                         .widthIn(max = 396.dp)
-                        .fillMaxHeight()
+                        .height(animatedPaperHeightDp)
                         .onSizeChanged { paperSize = it }
                         .onGloballyPositioned { paperCoords = it }
                 ) {
@@ -830,12 +852,12 @@ fun HomeEditorScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .onGloballyPositioned { contentBoxCoords = it }
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                                        .onSizeChanged { paperContentHeightPx = it.height }
+                                        .padding(horizontal = 22.dp, vertical = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     EditorialTextField(
@@ -940,7 +962,7 @@ fun HomeEditorScreen(
                                         ),
                                         placeholderColor = colors.paperInkMuted,
                                         imeAction = ImeAction.Default,
-                                        minHeightDp = 220,
+                                        minHeightDp = 38,
                                         extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
                                         onLayout = { bodyLayout = it },
                                         onPositioned = { bodyCoords = it },
@@ -950,16 +972,8 @@ fun HomeEditorScreen(
                                         }
                                     )
 
-                                    Spacer(modifier = Modifier.height(36.dp))
+                                    Spacer(modifier = Modifier.height(14.dp))
                                 }
-
-                                // Custom glowing visual caret synced with TextLayoutResult & scroll position
-                                CustomPaperCaretOverlay(
-                                    physicsEngine = physicsEngine,
-                                    isFocusedProvider = { isAnyFieldFocused },
-                                    isSelectionCollapsedProvider = { activeValue.selection.collapsed },
-                                    modifier = Modifier.matchParentSize()
-                                )
                             }
                         }
                     }

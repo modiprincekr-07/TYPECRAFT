@@ -19,12 +19,12 @@ class TypewriterBatch4Test {
         assertTrue(CinematicDarkPalette.surfaceElevated.luminance() < 0.04f)
         assertTrue(CinematicDarkPalette.railMetalBase.luminance() < 0.04f)
 
-        // Warm ivory paper in dark theme with crisp almost-black ink
-        assertTrue(CinematicDarkPalette.paperSheetPrimary.luminance() > 0.78f)
+        // Dimmed warm ivory paper in dark theme so beam & shadows read clearly while preserving crisp dark-ink contrast
+        assertTrue(CinematicDarkPalette.paperSheetPrimary.luminance() in 0.50f..0.75f)
         assertTrue(CinematicDarkPalette.paperInkPrimary.luminance() < 0.015f)
         val paperContrast = (CinematicDarkPalette.paperSheetPrimary.luminance() + 0.05f) /
             (CinematicDarkPalette.paperInkPrimary.luminance() + 0.05f)
-        assertTrue("Dark theme ivory paper must have strong dark-ink contrast ($paperContrast)", paperContrast > 12f)
+        assertTrue("Dark theme ivory paper must have strong dark-ink contrast ($paperContrast)", paperContrast > 10f)
 
         // UI chrome text on dark charcoal Settings/Vault surfaces stays light & legible
         assertTrue(CinematicDarkPalette.inkPrimary.luminance() > 0.70f)

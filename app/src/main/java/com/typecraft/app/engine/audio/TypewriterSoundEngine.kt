@@ -20,14 +20,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 enum class TypewriterSoundType(val fileName: String, val durationMs: Int) {
-    KEY_CLICK("key_click_v1.wav", 42),
-    SPACEBAR("spacebar_v1.wav", 52),
-    CARRIAGE_STEP("carriage_step_v1.wav", 24),
-    BACKSPACE("backspace_v1.wav", 38),
-    NEWLINE_BELL("newline_bell_v1.wav", 190),
-    CARRIAGE_RETURN("carriage_return_v1.wav", 115),
-    PAPER_FEED("paper_feed_v1.wav", 68),
-    SAVE_TICK("save_tick_v1.wav", 28)
+    KEY_CLICK("key_click_v2.wav", 48),
+    SPACEBAR("spacebar_v2.wav", 62),
+    CARRIAGE_STEP("carriage_step_v2.wav", 26),
+    BACKSPACE("backspace_v2.wav", 44),
+    NEWLINE_BELL("newline_bell_v2.wav", 220),
+    CARRIAGE_RETURN("carriage_return_v2.wav", 125),
+    PAPER_FEED("paper_feed_v2.wav", 74),
+    SAVE_TICK("save_tick_v2.wav", 28)
 }
 
 /**
@@ -54,44 +54,47 @@ object WavSampleSynthesizer {
             val t = i.toDouble() / SAMPLE_RATE_HZ.toDouble()
             val sample = when (type) {
                 TypewriterSoundType.KEY_CLICK -> {
-                    val strikerSnap = nextNoise() * exp(-t * 360.0) * 0.70
-                    val chassisBody = sin(TWO_PI * 210.0 * t) * exp(-t * 115.0) * 0.42
-                    val metalClick = sin(TWO_PI * 1380.0 * t) * exp(-t * 210.0) * 0.30
-                    val paperThud = sin(TWO_PI * 95.0 * t) * exp(-t * 85.0) * 0.25
-                    (strikerSnap + chassisBody + metalClick + paperThud) * 0.75
+                    // Punchy retro typewriter key-arm clack: crisp strike crack + cast chassis resonance
+                    val strikerSnap = nextNoise() * exp(-t * 280.0) * 0.86
+                    val chassisBody = sin(TWO_PI * 195.0 * t) * exp(-t * 95.0) * 0.56
+                    val metalClick = sin(TWO_PI * 1560.0 * t) * exp(-t * 180.0) * 0.44
+                    val paperThud = sin(TWO_PI * 88.0 * t) * exp(-t * 72.0) * 0.36
+                    (strikerSnap + chassisBody + metalClick + paperThud) * 0.86
                 }
                 TypewriterSoundType.SPACEBAR -> {
-                    val barThud = sin(TWO_PI * 135.0 * t) * exp(-t * 82.0) * 0.58
-                    val mutedClack = nextNoise() * exp(-t * 240.0) * 0.38
-                    val frameRes = sin(TWO_PI * 310.0 * t) * exp(-t * 110.0) * 0.26
-                    (barThud + mutedClack + frameRes) * 0.72
+                    // Heavy mechanical spacebar lever thump + muted frame rattle
+                    val barThud = sin(TWO_PI * 112.0 * t) * exp(-t * 68.0) * 0.72
+                    val mutedClack = nextNoise() * exp(-t * 210.0) * 0.48
+                    val frameRes = sin(TWO_PI * 265.0 * t) * exp(-t * 95.0) * 0.36
+                    (barThud + mutedClack + frameRes) * 0.84
                 }
                 TypewriterSoundType.CARRIAGE_STEP -> {
-                    val pawlClick = sin(TWO_PI * 2250.0 * t) * exp(-t * 320.0) * 0.42 +
-                        nextNoise() * exp(-t * 420.0) * 0.36
-                    val bodyTap = sin(TWO_PI * 340.0 * t) * exp(-t * 190.0) * 0.22
-                    (pawlClick + bodyTap) * 0.56
+                    val pawlClick = sin(TWO_PI * 2250.0 * t) * exp(-t * 290.0) * 0.50 +
+                        nextNoise() * exp(-t * 360.0) * 0.42
+                    val bodyTap = sin(TWO_PI * 340.0 * t) * exp(-t * 170.0) * 0.28
+                    (pawlClick + bodyTap) * 0.70
                 }
                 TypewriterSoundType.BACKSPACE -> {
-                    // Double-tooth escapement pawl click
-                    val t2 = (t - 0.011).coerceAtLeast(0.0)
-                    val secondClick = if (t >= 0.011) {
-                        (sin(TWO_PI * 1850.0 * t2) * exp(-t2 * 260.0) * 0.45 +
-                            nextNoise() * exp(-t2 * 380.0) * 0.30)
+                    // Crisp double-tooth reverse escapement pawl ratchet
+                    val t2 = (t - 0.012).coerceAtLeast(0.0)
+                    val secondClick = if (t >= 0.012) {
+                        (sin(TWO_PI * 1940.0 * t2) * exp(-t2 * 220.0) * 0.58 +
+                            nextNoise() * exp(-t2 * 320.0) * 0.40)
                     } else {
                         0.0
                     }
-                    val firstClick = sin(TWO_PI * 1120.0 * t) * exp(-t * 240.0) * 0.45 +
-                        nextNoise() * exp(-t * 340.0) * 0.35
-                    (firstClick + secondClick) * 0.68
+                    val firstClick = sin(TWO_PI * 1180.0 * t) * exp(-t * 210.0) * 0.56 +
+                        nextNoise() * exp(-t * 290.0) * 0.44
+                    (firstClick + secondClick) * 0.82
                 }
                 TypewriterSoundType.NEWLINE_BELL -> {
-                    val bellAttack = nextNoise() * exp(-t * 420.0) * 0.18
-                    val fundamental = sin(TWO_PI * 1840.0 * t) * exp(-t * 16.5) * 0.44
-                    val partial1 = sin(TWO_PI * 3120.0 * t) * exp(-t * 24.0) * 0.22
-                    val partial2 = sin(TWO_PI * 4490.0 * t) * exp(-t * 35.0) * 0.12
+                    // Bright metallic vintage brass carriage-return DING!
+                    val bellAttack = nextNoise() * exp(-t * 360.0) * 0.24
+                    val fundamental = sin(TWO_PI * 2040.0 * t) * exp(-t * 13.5) * 0.58
+                    val partial1 = sin(TWO_PI * 3460.0 * t) * exp(-t * 19.0) * 0.30
+                    val partial2 = sin(TWO_PI * 4920.0 * t) * exp(-t * 28.0) * 0.16
                     val fadeOut = (1.0 - (i.toDouble() / sampleCount.toDouble())).coerceIn(0.0, 1.0)
-                    (bellAttack + fundamental + partial1 + partial2) * fadeOut * 0.68
+                    (bellAttack + fundamental + partial1 + partial2) * fadeOut * 0.86
                 }
                 TypewriterSoundType.CARRIAGE_RETURN -> {
                     // Subtle mechanical ratchet roll along guide rail
@@ -201,10 +204,11 @@ class TypewriterSoundEngine(
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(8)
+        .setMaxStreams(16)
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                // Use USAGE_MEDIA so retro typewriter sounds remain reliably audible on speakers & headphones
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
         )
@@ -217,7 +221,7 @@ class TypewriterSoundEngine(
     var isEnabled: Boolean = true
 
     @Volatile
-    var volume: Float = 0.75f
+    var volume: Float = 0.88f
 
     init {
         soundPool.setOnLoadCompleteListener { _, sampleId, status ->
@@ -248,24 +252,25 @@ class TypewriterSoundEngine(
         if (!isEnabled) return
         val safeVol = volume.coerceIn(0f, 1f)
         if (safeVol <= 0.01f) return
-        if (audioManager != null && audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
+        // Only suppress when device is explicitly in Silent mode; allow normal & vibrate modes
+        if (audioManager != null && audioManager.ringerMode == AudioManager.RINGER_MODE_SILENT) {
             return
         }
 
         if (type == TypewriterSoundType.NEWLINE_BELL) {
-            playSample(TypewriterSoundType.NEWLINE_BELL, safeVol * 0.84f, pitch = 1.0f)
-            playSample(TypewriterSoundType.CARRIAGE_RETURN, safeVol * 0.62f, pitch = 0.98f)
-            playSample(TypewriterSoundType.PAPER_FEED, safeVol * 0.46f, pitch = 0.98f)
+            playSample(TypewriterSoundType.NEWLINE_BELL, (safeVol * 0.96f).coerceIn(0f, 1f), pitch = 1.0f)
+            playSample(TypewriterSoundType.CARRIAGE_RETURN, (safeVol * 0.78f).coerceIn(0f, 1f), pitch = 0.98f)
+            playSample(TypewriterSoundType.PAPER_FEED, (safeVol * 0.58f).coerceIn(0f, 1f), pitch = 0.98f)
             return
         }
 
         val gain = when (type) {
-            TypewriterSoundType.SPACEBAR -> safeVol * 0.85f
-            TypewriterSoundType.CARRIAGE_STEP -> safeVol * 0.32f
-            TypewriterSoundType.BACKSPACE -> safeVol * 0.78f
-            TypewriterSoundType.PAPER_FEED -> safeVol * 0.52f
-            TypewriterSoundType.SAVE_TICK -> safeVol * 0.42f
-            TypewriterSoundType.CARRIAGE_RETURN -> safeVol * 0.68f
+            TypewriterSoundType.SPACEBAR -> (safeVol * 0.92f).coerceIn(0f, 1f)
+            TypewriterSoundType.CARRIAGE_STEP -> (safeVol * 0.44f).coerceIn(0f, 1f)
+            TypewriterSoundType.BACKSPACE -> (safeVol * 0.88f).coerceIn(0f, 1f)
+            TypewriterSoundType.PAPER_FEED -> (safeVol * 0.65f).coerceIn(0f, 1f)
+            TypewriterSoundType.SAVE_TICK -> (safeVol * 0.45f).coerceIn(0f, 1f)
+            TypewriterSoundType.CARRIAGE_RETURN -> (safeVol * 0.80f).coerceIn(0f, 1f)
             else -> safeVol
         }
         val pitch = when (type) {

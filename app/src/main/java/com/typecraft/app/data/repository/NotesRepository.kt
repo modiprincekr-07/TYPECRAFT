@@ -10,6 +10,7 @@ import com.typecraft.app.data.local.NoteEntity
 import com.typecraft.app.data.local.NoteLabelCrossRef
 import com.typecraft.app.data.local.NoteWithRelations
 import com.typecraft.app.engine.editor.RichDocumentData
+import com.typecraft.app.engine.editor.RichTextController
 import com.typecraft.app.engine.editor.RichTextSerializer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -186,6 +187,27 @@ class NotesRepository(
         }
         val allPinned = noteDao.getNotificationPinnedNotes()
         notificationSync?.onPinnedNotesSynced(allPinned, allowForegroundStart = true)
+    }
+
+    /**
+     * Toggles the next checklist item directly from the pinned Android notification, persists
+     * the updated rich document & strikethrough notification preview in Room, and refreshes the shade.
+     */
+    suspend fun toggleChecklistFromNotification(noteId: Long) {
+        val existing = noteDao.getNoteById(noteId) ?: return
+        val doc = existing.toRichDocument()
+        val toggled = RichTextController.toggleFirstChecklistItem(doc) ?: return
+        val now = clockMs()
+        val updated = existing.copy(
+            contentRich = RichTextSerializer.serialize(toggled),
+            contentPlain = toggled.text,
+            notificationPreview = RichTextSerializer.toPlainTextPreview(existing.subtitle, toggled),
+            updatedAt = now
+        )
+        noteDao.updateNote(updated)
+        if (updated.isNotificationPinned && !updated.isTrashed) {
+            notificationSync?.onNoteUpdated(updated)
+        }
     }
 
     suspend fun unpinNotification(noteId: Long) {

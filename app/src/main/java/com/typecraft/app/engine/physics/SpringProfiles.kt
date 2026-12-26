@@ -143,6 +143,24 @@ object SpringProfiles {
         visibilityThreshold = 0.005f
     )
 
+    val HammerImpactIn = SpringSpec(
+        dampingRatio = 0.90f,
+        stiffness = 6200f,
+        visibilityThreshold = 0.02f
+    )
+
+    val PaperGravityDroop = SpringSpec(
+        dampingRatio = 0.72f,
+        stiffness = 190f,
+        visibilityThreshold = 0.05f
+    )
+
+    val LedFlashDecay = SpringSpec(
+        dampingRatio = 0.95f,
+        stiffness = 580f,
+        visibilityThreshold = 0.01f
+    )
+
     val SpotlightLagX = SpringSpec(
         dampingRatio = SPOTLIGHT_LAG_X_DAMPING,
         stiffness = SPOTLIGHT_LAG_X_STIFFNESS,

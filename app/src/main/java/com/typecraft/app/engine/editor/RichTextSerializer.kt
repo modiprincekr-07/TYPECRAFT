@@ -6,8 +6,8 @@ package com.typecraft.app.engine.editor
  */
 object RichTextSerializer {
 
-    private val CHECKED_LINE_REGEX = Regex("^(\\s*)\\[x]\\s+", RegexOption.IGNORE_CASE)
-    private val UNCHECKED_LINE_REGEX = Regex("^(\\s*)\\[ ]\\s+")
+    private val CHECKED_LINE_REGEX = Regex("^(\\s*)(?:\\[x]|☑)\\s+", RegexOption.IGNORE_CASE)
+    private val UNCHECKED_LINE_REGEX = Regex("^(\\s*)(?:\\[ ]|☐)\\s+")
 
     fun serialize(doc: RichDocumentData): String {
         val sb = StringBuilder(doc.text.length + doc.inlineSpans.size * 36 + 64)

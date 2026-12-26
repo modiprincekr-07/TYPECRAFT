@@ -54,9 +54,16 @@ class MechanicalPhysicsEngine(
     private val recoilScaleAnim = Animatable(1f)
     private val strikerThrowAnim = Animatable(0f)
 
-    // Progressive upward paper-feed & platen roller rotation
+    // Progressive upward paper-feed, platen roller rotation & weighted gravity droop
     private val paperFeedOffsetYAnim = Animatable(0f)
     private val platenFeedAngleRadAnim = Animatable(0f)
+    private val paperGravityDroopAnim = Animatable(0f)
+
+    // Ink stamp impression flash + 3-color Carriage RGB LEDs
+    private val stampFlashAnim = Animatable(0f)
+    private val blueLedAnim = Animatable(0f)
+    private val redLedAnim = Animatable(0f)
+    private val greenLedAnim = Animatable(0f)
 
     // Custom visual caret coordinates decoupled from system cursor (driven strictly by TextLayoutResult)
     private val caretVisualXAnim = Animatable(0f)
@@ -103,10 +110,18 @@ class MechanicalPhysicsEngine(
     private var strikerJob: Job? = null
     private var paperFeedJob: Job? = null
     private var platenAngleJob: Job? = null
+    private var paperDroopJob: Job? = null
+    private var stampFlashJob: Job? = null
+    private var blueLedJob: Job? = null
+    private var redLedJob: Job? = null
+    private var greenLedJob: Job? = null
     private var visualCaretXJob: Job? = null
     private var visualCaretYJob: Job? = null
     private var visualCaretHJob: Job? = null
     private var lastRecoilTriggerNanos: Long = 0L
+
+    @Volatile
+    private var latestDtSeconds: Float = 0.016f
 
     @Volatile
     private var liveVelocityX = 0f
@@ -137,6 +152,12 @@ class MechanicalPhysicsEngine(
     val rollerAngleRadProvider: () -> Float = { capsuleXAnim.value * 0.095f }
     val paperFeedOffsetYProvider: () -> Float = { paperFeedOffsetYAnim.value }
     val platenRollerAngleRadProvider: () -> Float = { platenFeedAngleRadAnim.value }
+    val paperGravityDroopProvider: () -> Float = { paperGravityDroopAnim.value }
+
+    val stampFlashProvider: () -> Float = { stampFlashAnim.value.coerceIn(0f, 1f) }
+    val blueLedProvider: () -> Float = { blueLedAnim.value.coerceIn(0f, 1f) }
+    val redLedProvider: () -> Float = { redLedAnim.value.coerceIn(0f, 1f) }
+    val greenLedProvider: () -> Float = { greenLedAnim.value.coerceIn(0f, 1f) }
 
     val caretVisualXProvider: () -> Float = { caretVisualXAnim.value }
     val caretVisualYProvider: () -> Float = { caretVisualYAnim.value }
@@ -320,35 +341,48 @@ class MechanicalPhysicsEngine(
     ) {
         when (event) {
             TypewriterInputEvent.NONE -> return
-            TypewriterInputEvent.CHAR_INSERT -> triggerKeystrokeRecoilInternal(
-                isDelete = false,
-                impulseScale = 1.0f,
-                emitSparks = true,
-                triggerHaptic = triggerHaptic,
-                hapticEvent = TypewriterHapticEvent.KEY_CLICK
-            )
-            TypewriterInputEvent.SELECTION_REPLACEMENT -> triggerKeystrokeRecoilInternal(
-                isDelete = false,
-                impulseScale = 0.72f,
-                emitSparks = true,
-                triggerHaptic = triggerHaptic,
-                hapticEvent = TypewriterHapticEvent.KEY_CLICK
-            )
-            TypewriterInputEvent.SPACE -> triggerKeystrokeRecoilInternal(
-                isDelete = false,
-                impulseScale = 0.58f,
-                emitSparks = false,
-                triggerHaptic = triggerHaptic,
-                hapticEvent = TypewriterHapticEvent.SPACE_THUMP
-            )
-            TypewriterInputEvent.BACKSPACE -> triggerKeystrokeRecoilInternal(
-                isDelete = true,
-                impulseScale = 0.85f,
-                emitSparks = true,
-                triggerHaptic = triggerHaptic,
-                hapticEvent = TypewriterHapticEvent.BACKSPACE_DETENT
-            )
+            TypewriterInputEvent.CHAR_INSERT -> {
+                flashBlueLed()
+                triggerKeystrokeRecoilInternal(
+                    isDelete = false,
+                    impulseScale = 1.0f,
+                    emitSparks = true,
+                    triggerHaptic = triggerHaptic,
+                    hapticEvent = TypewriterHapticEvent.KEY_CLICK
+                )
+            }
+            TypewriterInputEvent.SELECTION_REPLACEMENT -> {
+                flashBlueLed()
+                triggerKeystrokeRecoilInternal(
+                    isDelete = false,
+                    impulseScale = 0.72f,
+                    emitSparks = true,
+                    triggerHaptic = triggerHaptic,
+                    hapticEvent = TypewriterHapticEvent.KEY_CLICK
+                )
+            }
+            TypewriterInputEvent.SPACE -> {
+                flashBlueLed()
+                triggerKeystrokeRecoilInternal(
+                    isDelete = false,
+                    impulseScale = 0.58f,
+                    emitSparks = false,
+                    triggerHaptic = triggerHaptic,
+                    hapticEvent = TypewriterHapticEvent.SPACE_THUMP
+                )
+            }
+            TypewriterInputEvent.BACKSPACE -> {
+                flashRedLed()
+                triggerKeystrokeRecoilInternal(
+                    isDelete = true,
+                    impulseScale = 0.85f,
+                    emitSparks = true,
+                    triggerHaptic = triggerHaptic,
+                    hapticEvent = TypewriterHapticEvent.BACKSPACE_DETENT
+                )
+            }
             TypewriterInputEvent.ENTER -> {
+                flashGreenLed()
                 triggerKeystrokeRecoilInternal(
                     isDelete = false,
                     impulseScale = 0.92f,
@@ -376,13 +410,38 @@ class MechanicalPhysicsEngine(
         }
     }
 
+    private fun flashBlueLed() {
+        blueLedJob?.cancel()
+        blueLedJob = scope.launch {
+            blueLedAnim.snapTo(1f)
+            blueLedAnim.animateTo(0f, animationSpec = SpringProfiles.LedFlashDecay)
+        }
+    }
+
+    private fun flashRedLed() {
+        redLedJob?.cancel()
+        redLedJob = scope.launch {
+            redLedAnim.snapTo(1f)
+            redLedAnim.animateTo(0f, animationSpec = SpringProfiles.LedFlashDecay)
+        }
+    }
+
+    private fun flashGreenLed() {
+        greenLedJob?.cancel()
+        greenLedJob = scope.launch {
+            greenLedAnim.snapTo(1f)
+            greenLedAnim.animateTo(0f, animationSpec = SpringProfiles.LedFlashDecay)
+        }
+    }
+
     /**
-     * Drives slow, roller-controlled progressive upward paper-feed motion and cylinder rotation.
+     * Drives slow, roller-controlled progressive upward paper-feed motion, dual side-gear rotation,
+     * and gravity-weighted top-paper droop oscillation.
      */
     fun triggerPaperFeedPulse(lineStepFraction: Float = 1.0f) {
         val safeLines = lineStepFraction.coerceIn(0.25f, 2.0f)
         val isReduced = reducedMotion
-        platenTargetAngleRad += (0.55f * safeLines)
+        platenTargetAngleRad += (0.72f * safeLines)
         platenAngleJob?.cancel()
         platenAngleJob = scope.launch {
             platenFeedAngleRadAnim.animateTo(
@@ -393,10 +452,18 @@ class MechanicalPhysicsEngine(
         if (!isReduced) {
             paperFeedJob?.cancel()
             paperFeedJob = scope.launch {
-                paperFeedOffsetYAnim.snapTo(12f * safeLines)
+                paperFeedOffsetYAnim.snapTo(14f * safeLines)
                 paperFeedOffsetYAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = SpringProfiles.PaperFeedGlide
+                )
+            }
+            paperDroopJob?.cancel()
+            paperDroopJob = scope.launch {
+                paperGravityDroopAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = SpringProfiles.PaperGravityDroop,
+                    initialVelocity = 34f * safeLines
                 )
             }
         }
@@ -548,11 +615,28 @@ class MechanicalPhysicsEngine(
         }
         strikerJob?.cancel()
         strikerJob = scope.launch {
-            strikerThrowAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = if (isReduced) SpringProfiles.ReducedMotionTrack else SpringProfiles.StrikerThrow,
-                initialVelocity = strikerSwingVel
-            )
+            if (isReduced) {
+                strikerThrowAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = SpringProfiles.ReducedMotionTrack,
+                    initialVelocity = strikerSwingVel
+                )
+            } else {
+                // Two-phase mechanical hammer swing: snap sharply forward to stamp paper (1.0f) -> retract cleanly (0.0f)
+                strikerThrowAnim.animateTo(
+                    targetValue = (if (isDelete) 0.55f else 1.0f) * impulseScale.coerceIn(0.6f, 1.0f),
+                    animationSpec = SpringProfiles.HammerImpactIn
+                )
+                stampFlashJob?.cancel()
+                stampFlashJob = scope.launch {
+                    stampFlashAnim.snapTo(1f)
+                    stampFlashAnim.animateTo(0f, animationSpec = SpringProfiles.LedFlashDecay)
+                }
+                strikerThrowAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = SpringProfiles.StrikerThrow
+                )
+            }
         }
 
         if (emitSparks) {
@@ -589,6 +673,7 @@ class MechanicalPhysicsEngine(
         if (dt <= 0f) return
 
         elapsedSeconds += dt
+        latestDtSeconds = dt
         caretIdleSeconds += dt
 
         caretBlinkAlpha = if (caretIdleSeconds < 0.65f) {
@@ -672,6 +757,37 @@ class MechanicalPhysicsEngine(
             bloomMultiplier = spotlightBloomAnim.value,
             strandColor = strandColor,
             isDarkTheme = isDarkTheme,
+            reducedMotion = reducedMotion
+        )
+    }
+
+    /**
+     * Advances and renders white tangled Verlet cable bundles anchored under the left & right gears
+     * and hanging into the moving carriage underside with gravity and elasticity.
+     */
+    fun drawWhiteTangledWires(
+        drawScope: DrawScope,
+        leftGearX: Float,
+        rightGearX: Float,
+        gearAnchorY: Float,
+        carriageX: Float,
+        carriageY: Float,
+        wireColor: Color,
+        shadowColor: Color,
+        lightIntensity: Float
+    ) {
+        particleSystem.stepAndDrawWhiteTangledWires(
+            drawScope = drawScope,
+            dtSeconds = latestDtSeconds,
+            leftGearX = leftGearX,
+            rightGearX = rightGearX,
+            gearAnchorY = gearAnchorY,
+            carriageX = carriageX,
+            carriageY = carriageY,
+            carriageVelocityX = liveVelocityX,
+            wireColor = wireColor,
+            shadowColor = shadowColor,
+            lightIntensity = lightIntensity,
             reducedMotion = reducedMotion
         )
     }

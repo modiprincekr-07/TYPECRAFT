@@ -31,6 +31,8 @@ class ParticleSystem(
         private const val RAIL_ATTACHED_COUNT = 14
         private const val CARRIAGE_STAR_COUNT = 7
         private const val STRAND_COUNT_PER_SIDE = 5
+        private const val WHITE_WIRE_STRANDS = 6
+        private const val WHITE_WIRE_NODES = 4
         private const val TWO_PI = (PI * 2.0).toFloat()
         private const val BASE_AIR_DRAG = 2.1f
         private const val SPARK_AIR_DRAG = 4.4f
@@ -82,6 +84,17 @@ class ParticleSystem(
     private val strandStrokeThin = Stroke(width = 0.75f, cap = StrokeCap.Round)
     private val strandStrokeFine = Stroke(width = 0.55f, cap = StrokeCap.Round)
 
+    // Pre-allocated Verlet gravity + elasticity state for white tangled gear-to-carriage wires
+    private val wirePaths = Array(WHITE_WIRE_STRANDS) { Path() }
+    private val wireNodeX = FloatArray(WHITE_WIRE_STRANDS * WHITE_WIRE_NODES)
+    private val wireNodeY = FloatArray(WHITE_WIRE_STRANDS * WHITE_WIRE_NODES)
+    private val wirePrevX = FloatArray(WHITE_WIRE_STRANDS * WHITE_WIRE_NODES)
+    private val wirePrevY = FloatArray(WHITE_WIRE_STRANDS * WHITE_WIRE_NODES)
+    private val wireSlackFactor = floatArrayOf(1.06f, 1.18f, 1.28f, 1.08f, 1.20f, 1.32f)
+    private val wireSagBiasY = floatArrayOf(5.5f, 9.0f, 13.0f, 6.0f, 9.5f, 13.5f)
+    private var wiresInitialized = false
+    private val whiteWireStroke = Stroke(width = 1.25f, cap = StrokeCap.Round)
+    private val whiteWireThinStroke = Stroke(width = 0.85f, cap = StrokeCap.Round)
     // Pre-allocated carriage-attached micro-star cluster (relative offsets around carriage)
     private val carriageStarRelX = floatArrayOf(-30f, -19f, -9f, 4f, 16f, 27f, -24f)
     private val carriageStarRelY = floatArrayOf(-16f, -24f, -13f, -22f, -18f, -12f, 11f)
@@ -560,6 +573,145 @@ class ParticleSystem(
                 color = starColor.copy(alpha = (alpha * 1.1f).coerceAtMost(0.95f)),
                 radius = carriageStarSizes[i] * 0.65f,
                 center = Offset(sx, sy)
+            )
+        }
+    }
+
+    /**
+     * Simulates gravity + Hookean elasticity on 6 tangled off-white cable loops anchored directly
+     * beneath the left and right platen gears into the moving carriage underside, with zero heap allocations.
+     */
+    fun stepAndDrawWhiteTangledWires(
+        drawScope: DrawScope,
+        dtSeconds: Float,
+        leftGearX: Float,
+        rightGearX: Float,
+        gearAnchorY: Float,
+        carriageX: Float,
+        carriageY: Float,
+        carriageVelocityX: Float,
+        wireColor: Color,
+        shadowColor: Color,
+        lightIntensity: Float,
+        reducedMotion: Boolean
+    ) {
+        val dt = dtSeconds.coerceIn(0.004f, 0.032f)
+        val motionScale = if (reducedMotion) 0.10f else 1.0f
+        val maxY = (drawScope.size.height - 2f).coerceAtLeast(gearAnchorY + 6f)
+
+        if (!wiresInitialized) {
+            for (s in 0 until WHITE_WIRE_STRANDS) {
+                val isLeft = s < 3
+                val idxLocal = s % 3
+                val startX = if (isLeft) leftGearX + (idxLocal - 1) * 2.5f else rightGearX + (idxLocal - 1) * 2.5f
+                val endX = carriageX + if (isLeft) (-8f - idxLocal * 3f) else (8f + idxLocal * 3f)
+                val endY = carriageY + 5f + idxLocal * 1.2f
+                val base = s * WHITE_WIRE_NODES
+                for (n in 0 until WHITE_WIRE_NODES) {
+                    val t = n / (WHITE_WIRE_NODES - 1).toFloat()
+                    val x = startX + (endX - startX) * t
+                    val sag = sin(t * PI.toFloat()) * wireSagBiasY[s]
+                    val y = (gearAnchorY + (endY - gearAnchorY) * t + sag).coerceAtMost(maxY)
+                    wireNodeX[base + n] = x
+                    wireNodeY[base + n] = y
+                    wirePrevX[base + n] = x
+                    wirePrevY[base + n] = y
+                }
+            }
+            wiresInitialized = true
+        }
+
+        val gravity = 820f * dt * dt
+        val lateralInertia = (-carriageVelocityX * 0.00055f * motionScale).coerceIn(-2.4f, 2.4f)
+        val damping = if (reducedMotion) 0.70f else 0.88f
+
+        for (s in 0 until WHITE_WIRE_STRANDS) {
+            val isLeft = s < 3
+            val idxLocal = s % 3
+            val startX = if (isLeft) leftGearX + (idxLocal - 1) * 2.5f else rightGearX + (idxLocal - 1) * 2.5f
+            val startY = gearAnchorY + (idxLocal * 0.9f)
+            val endX = carriageX + if (isLeft) (-8f - idxLocal * 3.2f) else (8f + idxLocal * 3.2f)
+            val endY = carriageY + 5.5f + idxLocal * 1.0f
+            val base = s * WHITE_WIRE_NODES
+
+            // Pin gear anchor (0) and moving carriage terminal (3)
+            wireNodeX[base] = startX
+            wireNodeY[base] = startY
+            wireNodeX[base + 3] = endX
+            wireNodeY[base + 3] = endY
+
+            // Verlet integration on free middle nodes (1, 2)
+            for (n in 1..2) {
+                val i = base + n
+                val curX = wireNodeX[i]
+                val curY = wireNodeY[i]
+                val vx = (curX - wirePrevX[i]) * damping
+                val vy = (curY - wirePrevY[i]) * damping
+                wirePrevX[i] = curX
+                wirePrevY[i] = curY
+                val gentleSway = sin(elapsedSeconds * (1.8f + idxLocal * 0.4f) + s * 1.3f) * 0.18f * motionScale
+                wireNodeX[i] = curX + vx + lateralInertia + gentleSway
+                wireNodeY[i] = (curY + vy + gravity).coerceIn(gearAnchorY - 4f, maxY)
+            }
+
+            // Distance / elastic constraint relaxation (3 iterations)
+            val chord = kotlin.math.hypot((endX - startX).toDouble(), (endY - startY).toDouble()).toFloat()
+            val restSeg = (maxOf(chord * wireSlackFactor[s], 28f) / 3f)
+            for (iter in 0 until 3) {
+                for (n in 0 until WHITE_WIRE_NODES - 1) {
+                    val i0 = base + n
+                    val i1 = base + n + 1
+                    val dx = wireNodeX[i1] - wireNodeX[i0]
+                    val dy = wireNodeY[i1] - wireNodeY[i0]
+                    val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.001f)
+                    val diff = (dist - restSeg) / dist
+                    val stiffness = 0.58f
+                    if (n == 0) {
+                        wireNodeX[i1] -= dx * diff * stiffness
+                        wireNodeY[i1] = (wireNodeY[i1] - dy * diff * stiffness).coerceIn(gearAnchorY - 4f, maxY)
+                    } else if (n == WHITE_WIRE_NODES - 2) {
+                        wireNodeX[i0] += dx * diff * stiffness
+                        wireNodeY[i0] = (wireNodeY[i0] + dy * diff * stiffness).coerceIn(gearAnchorY - 4f, maxY)
+                    } else {
+                        val half = 0.5f * diff * stiffness
+                        wireNodeX[i0] += dx * half
+                        wireNodeY[i0] = (wireNodeY[i0] + dy * half).coerceIn(gearAnchorY - 4f, maxY)
+                        wireNodeX[i1] -= dx * half
+                        wireNodeY[i1] = (wireNodeY[i1] - dy * diff * 0.5f * stiffness).coerceIn(gearAnchorY - 4f, maxY)
+                    }
+                }
+                wireNodeX[base] = startX
+                wireNodeY[base] = startY
+                wireNodeX[base + 3] = endX
+                wireNodeY[base + 3] = endY
+            }
+
+            // Build smooth spline through simulated Verlet cable nodes
+            val path = wirePaths[s]
+            path.reset()
+            path.moveTo(wireNodeX[base], wireNodeY[base])
+            val mx1 = (wireNodeX[base] + wireNodeX[base + 1]) * 0.5f
+            val my1 = (wireNodeY[base] + wireNodeY[base + 1]) * 0.5f
+            val mx2 = (wireNodeX[base + 1] + wireNodeX[base + 2]) * 0.5f
+            val my2 = (wireNodeY[base + 1] + wireNodeY[base + 2]) * 0.5f
+            val mx3 = (wireNodeX[base + 2] + wireNodeX[base + 3]) * 0.5f
+            val my3 = (wireNodeY[base + 2] + wireNodeY[base + 3]) * 0.5f
+            path.lineTo(mx1, my1)
+            path.quadraticTo(wireNodeX[base + 1], wireNodeY[base + 1], mx2, my2)
+            path.quadraticTo(wireNodeX[base + 2], wireNodeY[base + 2], mx3, my3)
+            path.lineTo(wireNodeX[base + 3], wireNodeY[base + 3])
+
+            val alpha = ((0.55f + 0.30f * lightIntensity) * if (s % 2 == 0) 0.92f else 0.72f).coerceIn(0.28f, 0.88f)
+            val strokeStyle = if (s % 2 == 0) whiteWireStroke else whiteWireThinStroke
+            drawScope.drawPath(
+                path = path,
+                color = shadowColor.copy(alpha = 0.38f),
+                style = strokeStyle
+            )
+            drawScope.drawPath(
+                path = path,
+                color = wireColor.copy(alpha = alpha),
+                style = strokeStyle
             )
         }
     }

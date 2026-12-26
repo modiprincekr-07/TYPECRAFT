@@ -97,7 +97,7 @@ data class StudioPreferences(
     val defaultCategoryId: Long? = null,
     val hapticsEnabled: Boolean = true,
     val soundEnabled: Boolean = true,
-    val soundVolume: Float = 0.75f,
+    val soundVolume: Float = 0.88f,
     val physicsPreset: PhysicsFeelPreset = PhysicsFeelPreset.CRISP_ESCAPEMENT,
     val reducedMotion: Boolean = false
 ) {
@@ -142,7 +142,7 @@ class StudioSettingsDataStore(private val context: Context) {
                 defaultCategoryId = prefs[Keys.DEFAULT_CATEGORY_ID]?.takeIf { it > 0L },
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
-                soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.75f).coerceIn(0f, 1f),
+                soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.88f).coerceIn(0f, 1f),
                 physicsPreset = PhysicsFeelPreset.fromStorageKey(prefs[Keys.PHYSICS_PRESET]),
                 reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false
             )

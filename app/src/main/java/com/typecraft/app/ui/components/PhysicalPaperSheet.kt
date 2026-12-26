@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -105,18 +106,18 @@ fun vintagePaperShape(
 }
 
 /**
- * Physical receipt-style vintage paper strip featuring:
- * - Warm ivory/dark rag material with deterministic cellulose grain & tiny imperfections
- * - Small folded dog-ear corner flap + crease drop shadow at the top-right corner
- * - Multi-layered ambient shadow & subtle paper edge thickness rim
- * - Gentle curling/fold depth shading strictly along the exiting top paper edge
- *   (never distorting active typing lines)
- * - Progressive upward platen-feed animation offset synced with Enter / line breaks
+ * Bottom-up emerging receipt-style physical paper strip featuring:
+ * - Compact emergence out of the cylindrical platen roller slot, growing taller line by line
+ * - Gravity-driven weighted roll/curl and gentle vertical/angular droop as height reaches the top edge
+ * - Dim unlit surface contrast that illuminates visibly beneath the carriage spotlight cone
+ * - Deterministic paper fibers/specks & small folded top-right dog-ear corner
  */
 @Composable
 fun PhysicalPaperSheet(
     modifier: Modifier = Modifier,
     paperFeedOffsetProvider: () -> Float = { 0f },
+    paperGravityDroopProvider: () -> Float = { 0f },
+    topOverhangFractionProvider: () -> Float = { 0f },
     hasTopScrollSegmentProvider: () -> Boolean = { false },
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -125,7 +126,7 @@ fun PhysicalPaperSheet(
     val topCornerPx = with(density) { 14.dp.toPx() }
     val bottomCornerPx = with(density) { 3.dp.toPx() }
     val deckleAmpPx = with(density) { 1.15.dp.toPx() }
-    val foldSizePx = with(density) { 17.dp.toPx() }
+    val foldSizePx = with(density) { 16.dp.toPx() }
 
     val paperShape = remember(topCornerPx, bottomCornerPx, deckleAmpPx, foldSizePx) {
         vintagePaperShape(
@@ -150,9 +151,16 @@ fun PhysicalPaperSheet(
     Box(
         modifier = modifier
             .graphicsLayer {
-                translationY = paperFeedOffsetProvider()
+                val overhang = topOverhangFractionProvider().coerceIn(0f, 1f)
+                val droop = paperGravityDroopProvider()
+                transformOrigin = TransformOrigin(0.5f, 1.0f)
+                translationY = paperFeedOffsetProvider() + droop * (0.28f + overhang * 0.72f)
+                // Gentle gravity-weighted curl & top-heavy sway when strip grows tall
+                rotationZ = (droop * 0.032f * overhang).coerceIn(-0.9f, 0.9f)
+                rotationX = if (overhang > 0.35f) -(overhang - 0.35f) * 3.8f else 0f
+                cameraDistance = 18f * density.density
             }
-            // Outer multi-layered ambient desk shadow & paper edge thickness beneath the strip
+            // Soft outer studio drop shadow & paper sheet thickness
             .drawBehind {
                 val shadowSpread = 14.dp.toPx()
                 val dropOffset = 6.dp.toPx()
@@ -160,7 +168,7 @@ fun PhysicalPaperSheet(
 
                 drawRoundRect(
                     color = colors.paperSheetEdgeShadow.copy(
-                        alpha = if (colors.isDark) 0.56f else 0.22f
+                        alpha = if (colors.isDark) 0.62f else 0.24f
                     ),
                     topLeft = Offset(-shadowSpread * 0.35f, dropOffset),
                     size = Size(
@@ -171,7 +179,7 @@ fun PhysicalPaperSheet(
                 )
                 drawRoundRect(
                     color = colors.paperSheetEdgeShadow.copy(
-                        alpha = if (colors.isDark) 0.74f else 0.34f
+                        alpha = if (colors.isDark) 0.78f else 0.36f
                     ),
                     topLeft = Offset(1.dp.toPx(), 2.2.dp.toPx()),
                     size = Size(
@@ -191,24 +199,23 @@ fun PhysicalPaperSheet(
                 val w = size.width
                 val h = size.height
 
-                // Left & right edge paper thickness bevel highlights
                 val leftEdgeSheen = Brush.horizontalGradient(
                     colors = listOf(colors.paperSheetEdgeHighlight, Color.Transparent),
                     startX = 0f,
                     endX = 5.dp.toPx().coerceAtMost(w * 0.08f)
                 )
                 val rightEdgeShadow = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.26f else 0.12f)),
-                    startX = (w - 6.dp.toPx()).coerceAtLeast(0f),
+                    colors = listOf(Color.Transparent, colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.30f else 0.14f)),
+                    startX = (w - 7.dp.toPx()).coerceAtLeast(0f),
                     endX = w
                 )
                 val edgeAgeVignette = Brush.radialGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.Transparent,
-                        colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.34f else 0.12f)
+                        colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.40f else 0.15f)
                     ),
-                    center = Offset(w * 0.5f, h * 0.52f),
+                    center = Offset(w * 0.5f, h * 0.55f),
                     radius = maxOf(w, h) * 0.78f
                 )
                 val topThicknessLine = Path().apply {
@@ -227,19 +234,21 @@ fun PhysicalPaperSheet(
                     )
                 }
             }
-            // Top-edge completed paper curl shadow + folded dog-ear flap drawn cleanly above paper grain
+            // Top gravity-curl shadow roll & folded corner flap
             .drawWithContent {
                 drawContent()
 
                 val w = size.width
-                val curlHeight = (20.dp.toPx() + 14.dp.toPx() * curlProgress)
-                val curlAlpha = (0.09f + 0.13f * curlProgress)
+                val overhang = topOverhangFractionProvider().coerceIn(0f, 1f)
+                val curlDepthFactor = maxOf(curlProgress, (overhang - 0.30f).coerceIn(0f, 1f))
+                val curlHeight = (20.dp.toPx() + 26.dp.toPx() * curlDepthFactor)
+                val curlAlpha = (0.12f + 0.24f * curlDepthFactor)
 
-                // Gentle exiting segment roll/curl shadow strictly along upper paper strip edge
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to colors.paperInkSecondary.copy(alpha = curlAlpha),
-                        0.38f to colors.paperSheetEdgeHighlight.copy(alpha = 0.14f),
+                        0.34f to colors.paperSheetEdgeHighlight.copy(alpha = 0.16f + 0.10f * curlDepthFactor),
+                        0.68f to colors.paperInkSecondary.copy(alpha = curlAlpha * 0.35f),
                         1.0f to Color.Transparent,
                         startY = 0f,
                         endY = curlHeight
@@ -257,7 +266,7 @@ fun PhysicalPaperSheet(
                 foldShadowPath.close()
                 drawPath(
                     path = foldShadowPath,
-                    color = colors.paperInkSecondary.copy(alpha = 0.22f)
+                    color = colors.paperInkSecondary.copy(alpha = 0.26f)
                 )
 
                 foldFlapPath.reset()
@@ -274,7 +283,7 @@ fun PhysicalPaperSheet(
                     )
                 )
                 drawLine(
-                    color = colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.35f else 0.16f),
+                    color = colors.paperInkSecondary.copy(alpha = 0.24f),
                     start = Offset(w - f, f),
                     end = Offset(w, f),
                     strokeWidth = 0.8.dp.toPx()

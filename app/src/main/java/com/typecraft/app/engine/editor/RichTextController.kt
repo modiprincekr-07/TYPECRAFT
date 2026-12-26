@@ -31,9 +31,17 @@ object RichTextController {
     private const val BULLET_PREFIX = "• "
     private const val CHECK_UNCHECKED_PREFIX = "[ ] "
     private const val CHECK_CHECKED_PREFIX = "[x] "
+    private const val CHECKBOX_UNICODE_UNCHECKED = "☐ "
+    private const val CHECKBOX_UNICODE_CHECKED = "☑ "
     private val NUMBERED_PREFIX_REGEX = Regex("^(\\s*)(\\d+)\\.\\s")
-    private val CHECKLIST_PREFIX_REGEX = Regex("^(\\s*)\\[([ xX])]\\s")
+    private val CHECKLIST_PREFIX_REGEX = Regex("^(\\s*)(?:\\[([ xX])]|([☐☑]))\\s")
     private val BULLET_PREFIX_REGEX = Regex("^(\\s*)[•\\-*]\\s")
+    private val AUTO_HYPHEN_BULLET_REGEX = Regex("^(\\s*)- $")
+    private val AUTO_BRACKET_CHECKBOX_REGEX = Regex("^(\\s*)\\[] ?$")
+    private val INLINE_BOLD_REGEX = Regex("(?<=^|[\\s(\\[\"'_<])\\*([^\\s*\\n](?:[^*\\n]*?[^\\s*\\n])?)\\*(?=[\\s.,!?;:)\\]\"'_<]|$)")
+    private val INLINE_UNDERLINE_REGEX = Regex("(?<=^|[\\s(\\[\"'*<])_([^\\s_\\n](?:[^_\\n]*?[^\\s_\\n])?)_(?=[\\s.,!?;:)\\]\"'*<]|$)")
+    private val INLINE_ITALIC_REGEX = Regex("(?<=^|[\\s(\\[\"*_<])'([^\\s'\\n](?:[^'\\n]*?[^\\s'\\n])?)'(?=[\\s.,!?;:)\\]\"*_>]|$)")
+    private val INLINE_STRIKE_REGEX = Regex("<([^\\s<>\\n](?:[^<>\\n]*?[^\\s<>\\n])?)>")
     private val AUTO_URL_REGEX = Regex("(https?://[^\\s<>()\"']+)|(www\\.[^\\s<>()\"']+)")
 
     fun applyTextEdit(
@@ -97,11 +105,66 @@ object RichTextController {
             inlineSpans = coalesceInlineSpans(shiftedInline),
             headingSpans = alignHeadingSpansToParagraphs(newText, shiftedHeadings)
         )
+        var currentSelection = clampSelection(incomingValue.selection, newText.length)
+        var finalDoc = updatedDoc
+        var didAutoTransform = false
+
+        // Smart auto-lists (`- ` -> `• `, `[]`/`[] ` -> `☐ `) & inline delimiters (`*bold*`, `_under_`, `'italic'`, `<strike>`)
+        if (delta > 0 && currentSelection.collapsed) {
+            val cursor = currentSelection.end.coerceIn(0, finalDoc.text.length)
+            val lineStart = findLineStart(finalDoc.text, cursor)
+            val beforeCursor = finalDoc.text.substring(lineStart, cursor)
+
+            val bulletMatch = AUTO_HYPHEN_BULLET_REGEX.find(beforeCursor)
+            if (bulletMatch != null) {
+                val spaces = bulletMatch.groups[1]!!.value
+                val replaceEnd = lineStart + beforeCursor.length
+                val replaced = replaceTextSpan(
+                    doc = finalDoc,
+                    replaceStart = lineStart + spaces.length,
+                    replaceEnd = replaceEnd,
+                    replacement = BULLET_PREFIX,
+                    newSelection = TextRange(lineStart + spaces.length + BULLET_PREFIX.length)
+                )
+                finalDoc = replaced.document
+                currentSelection = replaced.selection
+                didAutoTransform = true
+            } else {
+                val boxMatch = AUTO_BRACKET_CHECKBOX_REGEX.find(beforeCursor)
+                if (boxMatch != null) {
+                    val spaces = boxMatch.groups[1]!!.value
+                    val replaceEnd = lineStart + beforeCursor.length
+                    val replaced = replaceTextSpan(
+                        doc = finalDoc,
+                        replaceStart = lineStart + spaces.length,
+                        replaceEnd = replaceEnd,
+                        replacement = CHECKBOX_UNICODE_UNCHECKED,
+                        newSelection = TextRange(lineStart + spaces.length + CHECKBOX_UNICODE_UNCHECKED.length)
+                    )
+                    finalDoc = replaced.document
+                    currentSelection = replaced.selection
+                    didAutoTransform = true
+                }
+            }
+
+            if (insertedSegment.any { it == '*' || it == '_' || it == '\'' || it == '>' } || delta > 2) {
+                val formatted = applyDelimitedInlineStyles(
+                    doc = finalDoc,
+                    selection = currentSelection,
+                    scanFromOffset = editStart
+                )
+                if (formatted.document != finalDoc) {
+                    finalDoc = formatted.document
+                    currentSelection = formatted.selection
+                    didAutoTransform = true
+                }
+            }
+        }
 
         return RichEditResult(
-            document = updatedDoc,
-            selection = clampSelection(incomingValue.selection, newText.length),
-            preserveComposition = true
+            document = finalDoc,
+            selection = currentSelection,
+            preserveComposition = !didAutoTransform
         )
     }
 
@@ -259,7 +322,7 @@ object RichTextController {
     }
 
     /**
-     * Checks whether [offset] falls inside a `[ ]` or `[x]` checkbox token at the start of a line.
+     * Checks whether [offset] falls inside a `[ ]`, `[x]`, `☐`, or `☑` checkbox token at the start of a line.
      */
     fun isOffsetOnChecklistCheckbox(text: String, offset: Int): Boolean {
         if (text.isEmpty() || offset < 0 || offset > text.length) return false
@@ -268,12 +331,13 @@ object RichTextController {
         val lineText = text.substring(lineStart, lineEnd)
         val match = CHECKLIST_PREFIX_REGEX.find(lineText) ?: return false
         val boxStart = lineStart + match.groups[1]!!.value.length
-        val boxEnd = boxStart + 3 // "[ ]" or "[x]"
+        val tokenLen = if (match.groups[3] != null) 2 else 3
+        val boxEnd = (boxStart + tokenLen).coerceAtMost(lineEnd)
         return offset in boxStart..boxEnd
     }
 
     /**
-     * Toggles `[ ] ` <-> `[x] ` on the line containing [offset]. Returns null if not a checklist line.
+     * Toggles `[ ] `<->`[x] ` or `☐ `<->`☑ ` on the line containing [offset]. Returns null if not a checklist line.
      */
     fun toggleChecklistAtOffset(
         doc: RichDocumentData,
@@ -289,20 +353,72 @@ object RichTextController {
         val match = CHECKLIST_PREFIX_REGEX.find(lineText) ?: return null
 
         val leadingSpaces = match.groups[1]!!.value.length
-        val markerCharIndex = lineStart + leadingSpaces + 1
-        val isChecked = match.groups[2]!!.value.equals("x", ignoreCase = true)
-        val replacementChar = if (isChecked) ' ' else 'x'
-
-        val newText = buildString(text.length) {
-            append(text, 0, markerCharIndex)
-            append(replacementChar)
-            append(text, markerCharIndex + 1, text.length)
+        val unicodeSymbol = match.groups[3]?.value
+        val newText = if (unicodeSymbol != null) {
+            val markerIdx = lineStart + leadingSpaces
+            val replacementChar = if (unicodeSymbol == "☑") '☐' else '☑'
+            buildString(text.length) {
+                append(text, 0, markerIdx)
+                append(replacementChar)
+                append(text, markerIdx + 1, text.length)
+            }
+        } else {
+            val markerCharIndex = lineStart + leadingSpaces + 1
+            val isChecked = match.groups[2]!!.value.equals("x", ignoreCase = true)
+            val replacementChar = if (isChecked) ' ' else 'x'
+            buildString(text.length) {
+                append(text, 0, markerCharIndex)
+                append(replacementChar)
+                append(text, markerCharIndex + 1, text.length)
+            }
         }
         return RichEditResult(
             document = doc.copy(text = newText),
             selection = clampSelection(currentSelection, newText.length),
             preserveComposition = false
         )
+    }
+
+    fun hasChecklistItems(text: String): Boolean {
+        if (text.isEmpty()) return false
+        return text.lineSequence().any { CHECKLIST_PREFIX_REGEX.containsMatchIn(it) }
+    }
+
+    fun areAllChecklistItemsChecked(text: String): Boolean {
+        var foundAny = false
+        for (line in text.lineSequence()) {
+            val kind = parseLineListKind(line)
+            if (kind == LineListKind.CHECKLIST_UNCHECKED) return false
+            if (kind == LineListKind.CHECKLIST_CHECKED) foundAny = true
+        }
+        return foundAny
+    }
+
+    /**
+     * Toggles the first unchecked checklist line (or the first checked line if all are already checked)
+     * so checklist items can be checked directly from the pinned Android notification.
+     */
+    fun toggleFirstChecklistItem(doc: RichDocumentData): RichDocumentData? {
+        if (doc.text.isEmpty()) return null
+        var firstAnyOffset = -1
+        var cursor = 0
+        while (cursor <= doc.text.length) {
+            val lineEnd = findLineEnd(doc.text, cursor)
+            val line = doc.text.substring(cursor, lineEnd)
+            val kind = parseLineListKind(line)
+            if (kind == LineListKind.CHECKLIST_UNCHECKED) {
+                return toggleChecklistAtOffset(doc, cursor, TextRange.Zero)?.document
+            }
+            if (kind == LineListKind.CHECKLIST_CHECKED && firstAnyOffset == -1) {
+                firstAnyOffset = cursor
+            }
+            if (lineEnd >= doc.text.length) break
+            cursor = lineEnd + 1
+        }
+        if (firstAnyOffset >= 0) {
+            return toggleChecklistAtOffset(doc, firstAnyOffset, TextRange.Zero)?.document
+        }
+        return null
     }
 
     fun applyLink(
@@ -591,8 +707,10 @@ object RichTextController {
         val leadingSpaces = prevLineText.takeWhile { it == ' ' || it == '\t' }
         val nextPrefix = when (kind) {
             LineListKind.BULLET -> "$leadingSpaces$BULLET_PREFIX"
-            LineListKind.CHECKLIST_UNCHECKED, LineListKind.CHECKLIST_CHECKED ->
-                "$leadingSpaces$CHECK_UNCHECKED_PREFIX"
+            LineListKind.CHECKLIST_UNCHECKED, LineListKind.CHECKLIST_CHECKED -> {
+                val useUnicode = prevLineText.trimStart().startsWith("☐") || prevLineText.trimStart().startsWith("☑")
+                "$leadingSpaces${if (useUnicode) CHECKBOX_UNICODE_UNCHECKED else CHECK_UNCHECKED_PREFIX}"
+            }
             LineListKind.NUMBERED -> {
                 val num = NUMBERED_PREFIX_REGEX.find(prevLineText)?.groups?.get(2)?.value?.toIntOrNull() ?: 1
                 "$leadingSpaces${num + 1}. "
@@ -862,7 +980,10 @@ object RichTextController {
     fun parseLineListKind(lineText: String): LineListKind {
         val checklistMatch = CHECKLIST_PREFIX_REGEX.find(lineText)
         if (checklistMatch != null) {
-            return if (checklistMatch.groups[2]!!.value.equals("x", ignoreCase = true)) {
+            val bracketFlag = checklistMatch.groups[2]?.value
+            val unicodeFlag = checklistMatch.groups[3]?.value
+            val isChecked = bracketFlag?.equals("x", ignoreCase = true) == true || unicodeFlag == "☑"
+            return if (isChecked) {
                 LineListKind.CHECKLIST_CHECKED
             } else {
                 LineListKind.CHECKLIST_UNCHECKED
@@ -871,6 +992,76 @@ object RichTextController {
         if (BULLET_PREFIX_REGEX.containsMatchIn(lineText)) return LineListKind.BULLET
         if (NUMBERED_PREFIX_REGEX.containsMatchIn(lineText)) return LineListKind.NUMBERED
         return LineListKind.NONE
+    }
+
+    private fun applyDelimitedInlineStyles(
+        doc: RichDocumentData,
+        selection: TextRange,
+        scanFromOffset: Int
+    ): RichEditResult {
+        var workingDoc = doc
+        var workingSel = selection
+        val lineStart = findLineStart(workingDoc.text, scanFromOffset.coerceIn(0, workingDoc.text.length))
+        val rules = arrayOf(
+            INLINE_BOLD_REGEX to InlineStyleType.BOLD,
+            INLINE_UNDERLINE_REGEX to InlineStyleType.UNDERLINE,
+            INLINE_ITALIC_REGEX to InlineStyleType.ITALIC,
+            INLINE_STRIKE_REGEX to InlineStyleType.STRIKETHROUGH
+        )
+
+        var safety = 0
+        while (safety < 16) {
+            safety++
+            val safeLineStart = lineStart.coerceIn(0, workingDoc.text.length)
+            val lineEnd = findLineEnd(workingDoc.text, safeLineStart)
+            if (lineEnd <= safeLineStart) break
+            val lineSlice = workingDoc.text.substring(safeLineStart, lineEnd)
+
+            var earliestMatch: MatchResult? = null
+            var earliestStyle: InlineStyleType? = null
+            for ((regex, style) in rules) {
+                val match = regex.find(lineSlice)
+                if (match != null && (earliestMatch == null || match.range.first < earliestMatch.range.first)) {
+                    earliestMatch = match
+                    earliestStyle = style
+                }
+            }
+            val match = earliestMatch ?: break
+            val style = earliestStyle ?: break
+            val innerText = match.groups[1]?.value ?: break
+
+            val replaceStart = safeLineStart + match.range.first
+            val replaceEnd = safeLineStart + match.range.last + 1
+            val prevCursor = workingSel.end
+            val newCursor = when {
+                prevCursor >= replaceEnd -> (prevCursor - 2).coerceAtLeast(replaceStart + innerText.length)
+                prevCursor > replaceStart -> (prevCursor - 1).coerceIn(replaceStart, replaceStart + innerText.length)
+                else -> prevCursor
+            }
+
+            val stripped = replaceTextSpan(
+                doc = workingDoc,
+                replaceStart = replaceStart,
+                replaceEnd = replaceEnd,
+                replacement = innerText,
+                newSelection = TextRange(newCursor)
+            )
+            val styledSpans = coalesceInlineSpans(
+                stripped.document.inlineSpans + RichInlineSpan(
+                    start = replaceStart,
+                    end = replaceStart + innerText.length,
+                    style = style
+                )
+            )
+            workingDoc = stripped.document.copy(inlineSpans = styledSpans)
+            workingSel = stripped.selection
+        }
+
+        return RichEditResult(
+            document = workingDoc,
+            selection = clampSelection(workingSel, workingDoc.text.length),
+            preserveComposition = false
+        )
     }
 
     fun listPrefixLength(lineText: String): Int {

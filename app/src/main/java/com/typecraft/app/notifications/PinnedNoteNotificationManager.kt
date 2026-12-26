@@ -9,12 +9,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StrikethroughSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.typecraft.app.MainActivity
 import com.typecraft.app.R
 import com.typecraft.app.data.local.NoteEntity
+import com.typecraft.app.engine.editor.RichTextController
 
 /**
  * Manages ongoing Android status-tray notifications for pinned notes, including unique IDs,
@@ -31,6 +35,7 @@ object PinnedNoteNotificationManager {
     private const val SALT_OPEN = 2
     private const val SALT_UNPIN = 3
     private const val SALT_EDIT = 4
+    private const val SALT_CHECKLIST = 5
 
     fun notificationIdFor(noteId: Long): Int {
         val raw = noteId.hashCode()
@@ -106,9 +111,10 @@ object PinnedNoteNotificationManager {
 
     fun buildPinnedNoteNotification(context: Context, note: NoteEntity): Notification {
         val title = note.title.ifBlank { "Untitled Note" }
-        val preview = note.notificationPreview
+        val rawPreview = note.notificationPreview
             .ifBlank { note.contentPlain }
             .ifBlank { "Tap Open to continue writing." }
+        val styledPreview = buildStyledNotificationPreview(rawPreview)
 
         val contentIntent = buildActivityPendingIntent(
             context = context,
@@ -131,17 +137,18 @@ object PinnedNoteNotificationManager {
             focusEditor = true,
             requestCode = requestCodeFor(note.id, SALT_EDIT)
         )
-        val unpinIntent = buildUnpinPendingIntent(
+        val unpinIntent = buildBroadcastActionPendingIntent(
             context = context,
             noteId = note.id,
+            action = NotificationActions.ACTION_UNPIN_NOTE,
             requestCode = requestCodeFor(note.id, SALT_UNPIN)
         )
 
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_typewriter_notification)
             .setContentTitle(title)
-            .setContentText(preview)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+            .setContentText(styledPreview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(styledPreview))
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -152,8 +159,60 @@ object PinnedNoteNotificationManager {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(0, "Open", openIntent)
             .addAction(0, "Unpin", unpinIntent)
-            .addAction(0, "Edit", editIntent)
-            .build()
+
+        if (RichTextController.hasChecklistItems(note.contentPlain)) {
+            val allChecked = RichTextController.areAllChecklistItemsChecked(note.contentPlain)
+            val toggleIntent = buildBroadcastActionPendingIntent(
+                context = context,
+                noteId = note.id,
+                action = NotificationActions.ACTION_TOGGLE_CHECKLIST,
+                requestCode = requestCodeFor(note.id, SALT_CHECKLIST)
+            )
+            builder.addAction(0, if (allChecked) "Uncheck" else "Check", toggleIntent)
+        } else {
+            builder.addAction(0, "Edit", editIntent)
+        }
+
+        return builder.build()
+    }
+
+    /**
+     * Applies native Android [StrikethroughSpan] formatting across checked checklist items (`✓ ...`)
+     * inside notification previews so completed tasks render cleanly struck-through in the shade.
+     */
+    private fun buildStyledNotificationPreview(preview: String): CharSequence {
+        if (!preview.contains("✓ ") && !preview.contains("☑ ")) return preview
+        val spannable = SpannableString(preview)
+        var cursor = 0
+        while (cursor < preview.length) {
+            val nextSep = preview.indexOf(" · ", startIndex = cursor)
+            val segmentEnd = if (nextSep == -1) preview.length else nextSep
+            val trimmedStart = preview.indexOfFirstCharAfter(cursor, segmentEnd)
+            if (trimmedStart >= 0 && trimmedStart + 1 < segmentEnd) {
+                val ch = preview[trimmedStart]
+                if ((ch == '✓' || ch == '☑') && preview[trimmedStart + 1] == ' ') {
+                    val strikeStart = (trimmedStart + 2).coerceAtMost(segmentEnd)
+                    if (segmentEnd > strikeStart) {
+                        spannable.setSpan(
+                            StrikethroughSpan(),
+                            strikeStart,
+                            segmentEnd,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                }
+            }
+            if (nextSep == -1) break
+            cursor = nextSep + 3
+        }
+        return spannable
+    }
+
+    private fun String.indexOfFirstCharAfter(start: Int, endExclusive: Int): Int {
+        for (i in start until endExclusive) {
+            if (!this[i].isWhitespace()) return i
+        }
+        return -1
     }
 
     fun buildGroupSummaryNotification(context: Context, pinnedCount: Int): Notification {
@@ -202,13 +261,14 @@ object PinnedNoteNotificationManager {
         )
     }
 
-    private fun buildUnpinPendingIntent(
+    private fun buildBroadcastActionPendingIntent(
         context: Context,
         noteId: Long,
+        action: String,
         requestCode: Int
     ): PendingIntent {
         val intent = Intent(context, NotificationActionsReceiver::class.java).apply {
-            this.action = NotificationActions.ACTION_UNPIN_NOTE
+            this.action = action
             putExtra(NotificationActions.EXTRA_NOTE_ID, noteId)
         }
         return PendingIntent.getBroadcast(

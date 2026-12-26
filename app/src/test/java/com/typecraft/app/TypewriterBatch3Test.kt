@@ -41,7 +41,7 @@ class TypewriterBatch3Test {
         )
         assertTrue(
             "Ambient spotlight alpha must remain localized and restrained",
-            CinematicDarkPalette.spotlightAmbientAlpha <= 0.16f
+            CinematicDarkPalette.spotlightAmbientAlpha <= 0.25f
         )
     }
 

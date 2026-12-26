@@ -13,6 +13,7 @@ object NotificationActions {
     const val ACTION_OPEN_NOTE = "com.typecraft.app.action.OPEN_PINNED_NOTE"
     const val ACTION_EDIT_NOTE = "com.typecraft.app.action.EDIT_PINNED_NOTE"
     const val ACTION_UNPIN_NOTE = "com.typecraft.app.action.UNPIN_PINNED_NOTE"
+    const val ACTION_TOGGLE_CHECKLIST = "com.typecraft.app.action.TOGGLE_CHECKLIST_NOTE"
 
     const val EXTRA_NOTE_ID = "extra_note_id"
     const val EXTRA_FOCUS_EDITOR = "extra_focus_editor"
@@ -48,7 +49,12 @@ data class PinnedNoteDeepLink(
 class NotificationActionsReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != NotificationActions.ACTION_UNPIN_NOTE) return
+        val action = intent.action ?: return
+        if (action != NotificationActions.ACTION_UNPIN_NOTE &&
+            action != NotificationActions.ACTION_TOGGLE_CHECKLIST
+        ) {
+            return
+        }
         val noteId = intent.getLongExtra(NotificationActions.EXTRA_NOTE_ID, -1L)
         if (noteId <= 0L) return
 
@@ -61,7 +67,11 @@ class NotificationActionsReceiver : BroadcastReceiver() {
 
         app.applicationScope.launch {
             try {
-                app.notesRepository.unpinNotification(noteId)
+                when (action) {
+                    NotificationActions.ACTION_UNPIN_NOTE -> app.notesRepository.unpinNotification(noteId)
+                    NotificationActions.ACTION_TOGGLE_CHECKLIST ->
+                        app.notesRepository.toggleChecklistFromNotification(noteId)
+                }
             } finally {
                 pendingResult.finish()
             }
