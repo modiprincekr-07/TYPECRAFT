@@ -42,6 +42,7 @@ class MechanicalPhysicsEngine(
     private val recoilOffsetYAnim = Animatable(0f)
     private val recoilTiltDegAnim = Animatable(0f)
     private val recoilScaleAnim = Animatable(1f)
+    private val strikerThrowAnim = Animatable(0f)
 
     @Volatile
     var tuning: MechanicalTuningParams = initialTuning.clamped()
@@ -89,6 +90,9 @@ class MechanicalPhysicsEngine(
         )
     }
     val recoilScaleProvider: () -> Float = { recoilScaleAnim.value }
+    val strikerThrowProvider: () -> Float = { strikerThrowAnim.value.coerceIn(0f, 1.15f) }
+    // Derived proportional roller rotation angle (radians) so carriage bearings visibly spin as it travels
+    val rollerAngleRadProvider: () -> Float = { capsuleXAnim.value * 0.095f }
 
     fun updateTuning(params: MechanicalTuningParams) {
         tuning = params.clamped()
@@ -170,18 +174,25 @@ class MechanicalPhysicsEngine(
             else -> SpringProfiles.EscapementY
         }
 
-        val returnKickVelocityX = if (!isReduced && regime == CarriageMotionRegime.CARRIAGE_RETURN) {
-            val deltaX = targetX - capsuleXAnim.value
-            if (deltaX < -8f) (deltaX * 3.4f).coerceIn(-3400f, -550f) else capsuleXAnim.velocity
-        } else {
-            capsuleXAnim.velocity
+        val travelDeltaX = targetX - capsuleXAnim.value
+        val kickVelocityX = when {
+            isReduced -> capsuleXAnim.velocity
+            regime == CarriageMotionRegime.CARRIAGE_RETURN -> {
+                if (travelDeltaX < -8f) (travelDeltaX * 3.8f).coerceIn(-3600f, -620f) else capsuleXAnim.velocity
+            }
+            regime == CarriageMotionRegime.ESCAPEMENT && travelDeltaX > 0.5f -> {
+                // Subtle LEFT -> RIGHT escapement tooth release impulse & carrier inertia
+                val escapementKick = (travelDeltaX * 5.2f * currentTuning.stiffnessMultiplier).coerceIn(75f, 380f)
+                maxOf(capsuleXAnim.velocity, escapementKick)
+            }
+            else -> capsuleXAnim.velocity
         }
 
         scope.launch {
             capsuleXAnim.animateTo(
                 targetValue = targetX,
                 animationSpec = springX,
-                initialVelocity = returnKickVelocityX
+                initialVelocity = kickVelocityX
             )
         }
         scope.launch {
@@ -207,7 +218,15 @@ class MechanicalPhysicsEngine(
                 recoilTiltDegAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = SpringProfiles.RecoilTiltDeg,
-                    initialVelocity = -34f * currentTuning.bounce.coerceIn(0.4f, 1.4f)
+                    initialVelocity = -38f * currentTuning.bounce.coerceIn(0.4f, 1.4f)
+                )
+            }
+            scope.launch {
+                // End-stop mechanical frame bump on carriage return
+                recoilOffsetYAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = SpringProfiles.RecoilOffsetY,
+                    initialVelocity = 190f * currentTuning.bounce.coerceIn(0.4f, 1.4f)
                 )
             }
             particleSystem.emitSparks(
@@ -266,6 +285,7 @@ class MechanicalPhysicsEngine(
         val offsetImpulseVel = (if (isDelete) 210f else 340f) * amplitudeScale
         val tiltImpulseVel = if (isReduced) 0f else (if (isDelete) -32f else 26f) * amplitudeScale
         val scaleImpulseVel = (if (isDelete) -1.0f else -1.55f) * amplitudeScale
+        val strikerSwingVel = if (isReduced) 4f else (if (isDelete) 10f else 24f) * amplitudeScale.coerceIn(0.5f, 1.4f)
 
         scope.launch {
             recoilOffsetYAnim.animateTo(
@@ -286,6 +306,13 @@ class MechanicalPhysicsEngine(
                 targetValue = 1f,
                 animationSpec = SpringProfiles.RecoilScale,
                 initialVelocity = scaleImpulseVel
+            )
+        }
+        scope.launch {
+            strikerThrowAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = offsetYSpec,
+                initialVelocity = strikerSwingVel
             )
         }
 
@@ -380,16 +407,18 @@ class MechanicalPhysicsEngine(
         railRightX: Float,
         railY: Float,
         strandColor: Color,
-        isDarkTheme: Boolean
+        isDarkTheme: Boolean,
+        carriageXOverride: Float? = null,
+        spotlightXOverride: Float? = null
     ) {
         particleSystem.drawWebFilaments(
             drawScope = drawScope,
             railLeftX = railLeftX,
             railRightX = railRightX,
             railY = railY,
-            carriageX = capsuleXAnim.value,
-            carriageY = capsuleYAnim.value + recoilOffsetYAnim.value,
-            spotlightX = spotlightXAnim.value,
+            carriageX = carriageXOverride ?: capsuleXAnim.value,
+            carriageY = if (carriageXOverride != null) railY + recoilOffsetYAnim.value else capsuleYAnim.value + recoilOffsetYAnim.value,
+            spotlightX = spotlightXOverride ?: spotlightXAnim.value,
             bloomMultiplier = spotlightBloomAnim.value,
             strandColor = strandColor,
             isDarkTheme = isDarkTheme,
@@ -398,13 +427,14 @@ class MechanicalPhysicsEngine(
     }
 
     /**
-     * Renders spotlight-illuminated dust motes and striker sparks inside a Compose Canvas.
+     * Renders spotlight-illuminated dust motes and stars inside the paper sheet Canvas.
      */
     fun drawParticles(
         drawScope: DrawScope,
         moteColor: Color,
         sparkColor: Color,
-        isDarkTheme: Boolean
+        isDarkTheme: Boolean,
+        includeSparks: Boolean = true
     ) {
         particleSystem.draw(
             drawScope = drawScope,
@@ -412,6 +442,28 @@ class MechanicalPhysicsEngine(
             spotlightY = spotlightYAnim.value,
             bloomMultiplier = spotlightBloomAnim.value,
             moteColor = moteColor,
+            sparkColor = sparkColor,
+            isDarkTheme = isDarkTheme,
+            reducedMotion = reducedMotion,
+            includeSparks = includeSparks
+        )
+    }
+
+    /**
+     * Renders keystroke and carriage-return sparks centered at the miniature deck striker point.
+     */
+    fun drawMachineSparks(
+        drawScope: DrawScope,
+        strikeX: Float,
+        strikeY: Float,
+        sparkColor: Color,
+        isDarkTheme: Boolean
+    ) {
+        particleSystem.drawLocalSparks(
+            drawScope = drawScope,
+            strikeX = strikeX,
+            strikeY = strikeY,
+            bloomMultiplier = spotlightBloomAnim.value,
             sparkColor = sparkColor,
             isDarkTheme = isDarkTheme,
             reducedMotion = reducedMotion

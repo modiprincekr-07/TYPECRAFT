@@ -62,6 +62,8 @@ class ParticleSystem(
     // Striker impact sparks / trails
     private val sparkX = FloatArray(sparkCapacity)
     private val sparkY = FloatArray(sparkCapacity)
+    private val sparkOriginX = FloatArray(sparkCapacity)
+    private val sparkOriginY = FloatArray(sparkCapacity)
     private val sparkVx = FloatArray(sparkCapacity)
     private val sparkVy = FloatArray(sparkCapacity)
     private val sparkRadius = FloatArray(sparkCapacity)
@@ -245,6 +247,8 @@ class ParticleSystem(
             val speed = (48f + nextRandomFloat() * 115f) * intensity.coerceIn(0.4f, 1.4f)
             sparkX[idx] = originX + (nextRandomFloat() - 0.5f) * 10f
             sparkY[idx] = originY - 4f + (nextRandomFloat() - 0.5f) * 4f
+            sparkOriginX[idx] = originX
+            sparkOriginY[idx] = originY
             sparkVx[idx] = cos(spreadAngle) * speed + lateralBias + carriageVelocityX * 0.14f
             sparkVy[idx] = sin(spreadAngle) * speed - (if (isCarriageReturn) 28f else 12f)
             sparkRadius[idx] = 0.8f + nextRandomFloat() * 1.3f
@@ -376,7 +380,8 @@ class ParticleSystem(
         moteColor: Color,
         sparkColor: Color,
         isDarkTheme: Boolean,
-        reducedMotion: Boolean
+        reducedMotion: Boolean,
+        includeSparks: Boolean = true
     ) {
         if (!motesInitialized) return
         val width = drawScope.size.width
@@ -435,7 +440,7 @@ class ParticleSystem(
             }
         }
 
-        if (reducedMotion) return
+        if (reducedMotion || !includeSparks) return
         for (i in 0 until sparkCapacity) {
             if (!sparkActive[i]) continue
             val lifeRatio = (sparkAge[i] / sparkMaxAge[i]).coerceIn(0f, 1f)
@@ -446,6 +451,39 @@ class ParticleSystem(
                     color = sparkColor.copy(alpha = alpha),
                     radius = sparkRadius[i] * (0.5f + 0.5f * inv),
                     center = Offset(sparkX[i], sparkY[i])
+                )
+            }
+        }
+    }
+
+    /**
+     * Draws active striker/return micro-sparks anchored relative to the miniature machine deck's
+     * striker hit point without duplicating motes.
+     */
+    fun drawLocalSparks(
+        drawScope: DrawScope,
+        strikeX: Float,
+        strikeY: Float,
+        bloomMultiplier: Float,
+        sparkColor: Color,
+        isDarkTheme: Boolean,
+        reducedMotion: Boolean
+    ) {
+        if (reducedMotion) return
+        val themeVisibility = if (isDarkTheme) 1.0f else 0.65f
+        val safeBloom = bloomMultiplier.coerceIn(0.45f, 1.55f)
+        for (i in 0 until sparkCapacity) {
+            if (!sparkActive[i]) continue
+            val lifeRatio = (sparkAge[i] / sparkMaxAge[i]).coerceIn(0f, 1f)
+            val inv = 1f - lifeRatio
+            val alpha = (inv * inv * themeVisibility * safeBloom).coerceIn(0f, 0.94f)
+            if (alpha > 0.01f) {
+                val dx = sparkX[i] - sparkOriginX[i]
+                val dy = sparkY[i] - sparkOriginY[i]
+                drawScope.drawCircle(
+                    color = sparkColor.copy(alpha = alpha),
+                    radius = sparkRadius[i] * (0.5f + 0.55f * inv),
+                    center = Offset(strikeX + dx, strikeY + dy)
                 )
             }
         }

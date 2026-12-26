@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,9 +87,11 @@ import com.typecraft.app.engine.editor.RichTextController
 import com.typecraft.app.engine.editor.UndoRedoManager
 import com.typecraft.app.engine.physics.MechanicalTuningParams
 import com.typecraft.app.engine.physics.rememberMechanicalPhysicsEngine
-import com.typecraft.app.ui.components.PaperTypewriterAtmosphereLayer
+import com.typecraft.app.ui.components.PaperAtmosphereLightingLayer
 import com.typecraft.app.ui.components.PhysicalPaperSheet
 import com.typecraft.app.ui.components.StudioControlsBottomSheet
+import com.typecraft.app.ui.components.TypewriterMachineDeck
+import com.typecraft.app.ui.components.TypewriterStudioCoordinates
 import com.typecraft.app.ui.components.VintageFormattingToolbar
 import com.typecraft.app.ui.theme.TypecraftTheme
 import com.typecraft.app.ui.theme.TypecraftThemeMode
@@ -408,10 +411,9 @@ fun HomeEditorScreen(
     var bodyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val scrollState = rememberScrollState()
-    val railGapBelowCaretPx = with(density) { 18.dp.toPx() }
     val paperTopCaretPadPx = with(density) { 26.dp.toPx() }
-    val paperBottomReservePx = with(density) { 42.dp.toPx() }
-    val fallbackMarginXPx = with(density) { 28.dp.toPx() }
+    val paperBottomReservePx = with(density) { 24.dp.toPx() }
+    val fallbackMarginXPx = with(density) { 24.dp.toPx() }
 
     fun handlePlainFieldChange(
         fieldId: EditorFieldId,
@@ -554,12 +556,13 @@ fun HomeEditorScreen(
         val caretTopInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.top)).y
         val caretBottomPosInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
 
-        val maxCaretBottomY = (paperSize.height - paperBottomReservePx).coerceAtLeast(rect.height + 24f)
-        val rawScrollDelta = when {
-            caretBottomPosInPaper.y > maxCaretBottomY -> caretBottomPosInPaper.y - maxCaretBottomY
-            caretTopInPaper < paperTopCaretPadPx -> caretTopInPaper - paperTopCaretPadPx
-            else -> 0f
-        }
+        val rawScrollDelta = TypewriterStudioCoordinates.computeSafePaperScrollDelta(
+            caretTopInPaperY = caretTopInPaper,
+            caretBottomInPaperY = caretBottomPosInPaper.y,
+            paperViewportHeightPx = paperSize.height.toFloat(),
+            topPadPx = paperTopCaretPadPx,
+            bottomReservePx = paperBottomReservePx
+        )
         val targetScroll = (scrollState.value + rawScrollDelta).roundToInt().coerceIn(0, scrollState.maxValue)
         val actualScrollDelta = (targetScroll - scrollState.value).toFloat()
 
@@ -567,14 +570,14 @@ fun HomeEditorScreen(
             fallbackMarginXPx,
             (paperSize.width.toFloat() - fallbackMarginXPx).coerceAtLeast(fallbackMarginXPx)
         )
-        val minRailY = with(density) { 42.dp.toPx() }
-        val maxRailY = (paperSize.height - with(density) { 24.dp.toPx() }).coerceAtLeast(minRailY)
-        val targetRailY = ((caretBottomPosInPaper.y - actualScrollDelta) + railGapBelowCaretPx)
-            .coerceIn(minRailY, maxRailY)
+        val minLineY = with(density) { 18.dp.toPx() }
+        val maxLineY = (paperSize.height - with(density) { 18.dp.toPx() }).coerceAtLeast(minLineY)
+        val targetLineY = ((caretBottomPosInPaper.y - actualScrollDelta) - rect.height * 0.45f)
+            .coerceIn(minLineY, maxLineY)
 
         physicsEngine.updateCaretTarget(
             targetX = targetX,
-            targetY = targetRailY,
+            targetY = targetLineY,
             isLineWrapOrReturn = wrappedOrReturned
         )
 
@@ -583,7 +586,7 @@ fun HomeEditorScreen(
         }
     }
 
-    // Keep rail aligned beneath active typing line during manual vertical finger scrolling
+    // Keep paper lighting and horizontal carriage synced during manual finger scrolling
     LaunchedEffect(scrollState.value) {
         if (!scrollState.isScrollInProgress) return@LaunchedEffect
         val layout = activeLayout ?: return@LaunchedEffect
@@ -598,10 +601,10 @@ fun HomeEditorScreen(
             fallbackMarginXPx,
             (paperSize.width.toFloat() - fallbackMarginXPx).coerceAtLeast(fallbackMarginXPx)
         )
-        val minRailY = with(density) { 42.dp.toPx() }
-        val maxRailY = (paperSize.height - with(density) { 24.dp.toPx() }).coerceAtLeast(minRailY)
-        val targetRailY = (caretBottomPosInPaper.y + railGapBelowCaretPx).coerceIn(minRailY, maxRailY)
-        physicsEngine.updateCaretTarget(targetX = targetX, targetY = targetRailY, isLineWrapOrReturn = false)
+        val minLineY = with(density) { 18.dp.toPx() }
+        val maxLineY = (paperSize.height - with(density) { 18.dp.toPx() }).coerceAtLeast(minLineY)
+        val targetLineY = (caretBottomPosInPaper.y - rect.height * 0.45f).coerceIn(minLineY, maxLineY)
+        physicsEngine.updateCaretTarget(targetX = targetX, targetY = targetLineY, isLineWrapOrReturn = false)
     }
 
     LaunchedEffect(activeValue.selection) {
@@ -625,7 +628,7 @@ fun HomeEditorScreen(
         )
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .then(
@@ -639,12 +642,13 @@ fun HomeEditorScreen(
                     )
                 }
             )
+            .then(if (hostedInPager) Modifier else Modifier.safeDrawingPadding())
+            .imePadding()
     ) {
+        val machineDeckHeight = TypewriterStudioCoordinates.computeMachineDeckHeight(maxHeight)
+
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (hostedInPager) Modifier else Modifier.safeDrawingPadding())
-                .imePadding()
+            modifier = Modifier.fillMaxSize()
         ) {
             // Subtle status strip above the physical paper sheet (no borders)
             Row(
@@ -727,33 +731,33 @@ fun HomeEditorScreen(
                 )
             }
 
-            // Physical Vintage Paper Sheet (~90% width, adapting height to viewport/IME)
+            // Upper Stage (Layers 1, 2, 3, 8-upper): Bounded Paper Sheet strictly above Machine Deck
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 8.dp),
+                    .padding(top = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 PhysicalPaperSheet(
                     modifier = Modifier
-                        .fillMaxWidth(0.90f)
+                        .fillMaxWidth(TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION)
                         .fillMaxHeight()
                         .onSizeChanged { paperSize = it }
                         .onGloballyPositioned { paperCoords = it }
                 ) {
-                    // Clipped inside paper bounds: Soft Spotlight + Rail + Carriage + Web Filaments + Stars
-                    PaperTypewriterAtmosphereLayer(
+                    // Layers 1 / 3 / 8a (Strictly clipped to paper, drawn behind editable text — zero occlusion)
+                    PaperAtmosphereLightingLayer(
                         physicsEngine = physicsEngine,
                         controlsProvider = { localSettings }
                     )
 
-                    // Native BasicTextField writing sheet printed onto the paper
+                    // Layer 2: Native BasicTextField writing surface bounded safely above platen roller
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(scrollState)
-                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                            .padding(horizontal = 24.dp, vertical = 22.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EditorialTextField(
@@ -862,10 +866,20 @@ fun HomeEditorScreen(
                             onFocused = { activeField = EditorFieldId.BODY }
                         )
 
-                        Spacer(modifier = Modifier.height(88.dp))
+                        Spacer(modifier = Modifier.height(36.dp))
                     }
                 }
             }
+
+            // Lower Dedicated Stage (Layers 6, Platen, 7, 4, 5, 8b): Miniature Typewriter Deck directly above toolbar / IME
+            TypewriterMachineDeck(
+                physicsEngine = physicsEngine,
+                controlsProvider = { localSettings },
+                paperWidthPxProvider = { paperSize.width.toFloat() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(machineDeckHeight)
+            )
 
             val bodyOffset = bodyValue.selection.end
             val currentHeading = RichTextController.headingAtOffset(bodyDoc, bodyOffset)

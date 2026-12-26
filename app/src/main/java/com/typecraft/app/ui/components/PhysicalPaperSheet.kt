@@ -98,7 +98,7 @@ fun PhysicalPaperSheet(
     val colors = TypecraftTheme.colors
     val density = LocalDensity.current
     val topCornerPx = with(density) { 26.dp.toPx() }
-    val bottomCornerPx = with(density) { 14.dp.toPx() }
+    val bottomCornerPx = with(density) { 4.dp.toPx() }
     val deckleAmpPx = with(density) { 1.3.dp.toPx() }
 
     val paperShape = remember(topCornerPx, bottomCornerPx, deckleAmpPx) {
