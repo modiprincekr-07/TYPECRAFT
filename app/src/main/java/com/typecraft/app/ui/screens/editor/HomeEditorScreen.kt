@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -198,7 +199,7 @@ fun HomeEditorScreen(
     var bodyValue by remember { mutableStateOf(TextFieldValue("")) }
     var activeField by remember { mutableStateOf(EditorFieldId.BODY) }
     var activeTypingStyles by remember { mutableStateOf(emptySet<InlineStyleType>()) }
-    var isFormattingToolbarVisible by remember { mutableStateOf(true) }
+    var isFormattingToolbarVisible by rememberSaveable { mutableStateOf(true) }
     var hasHydratedDraft by remember { mutableStateOf(notesRepository == null) }
     var loadedNoteId by remember { mutableStateOf<Long?>(null) }
     var autosaveStatus by remember { mutableStateOf(AutosaveStatus.IDLE) }
@@ -229,7 +230,7 @@ fun HomeEditorScreen(
     val undoRedoManager = remember { UndoRedoManager() }
     var canUndo by remember { mutableStateOf(false) }
     var canRedo by remember { mutableStateOf(false) }
-    var lastLineByField by remember { mutableStateOf(emptyMap<EditorFieldId, Int>()) }
+    val lastLineByField = remember { mutableMapOf<EditorFieldId, Int>() }
     var editGeneration by remember { mutableIntStateOf(0) }
 
     fun syncHistoryFlags() {
@@ -327,7 +328,7 @@ fun HomeEditorScreen(
                     activeTypingStyles = emptySet()
                     undoRedoManager.clear()
                     syncHistoryFlags()
-                    lastLineByField = emptyMap()
+                    lastLineByField.clear()
                     loadedNoteId = hydrated.id
                     lastSavedSignature = Triple(hydrated.title, hydrated.subtitle, doc)
                     autosaveStatus = AutosaveStatus.SAVED
@@ -583,7 +584,7 @@ fun HomeEditorScreen(
     LaunchedEffect(
         activeField,
         activeValue.selection,
-        activeValue.text,
+        activeValue.text.length,
         activeLayout,
         viewportSize.height,
         editGeneration
@@ -598,7 +599,7 @@ fun HomeEditorScreen(
         val lineIdx = CaretTracker.resolveLineIndex(layout, activeValue.selection.end)
         val prevLine = lastLineByField[activeField]
         val wrappedOrReturned = prevLine != null && lineIdx > prevLine
-        lastLineByField = lastLineByField + (activeField to lineIdx)
+        lastLineByField[activeField] = lineIdx
 
         syncCaretToPhysics(
             fieldId = activeField,

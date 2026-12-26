@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -92,7 +93,7 @@ fun TypecraftStudioPagerHost(
         pageCount = { TypecraftPage.entries.size }
     )
 
-    var activeNoteId by remember { mutableStateOf<Long?>(null) }
+    var activeNoteId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editorFocusRequestToken by remember { mutableLongStateOf(0L) }
     var editorFocusTargetNoteId by remember { mutableStateOf<Long?>(null) }
 

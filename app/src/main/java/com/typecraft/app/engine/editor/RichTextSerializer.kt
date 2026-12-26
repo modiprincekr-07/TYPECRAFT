@@ -6,6 +6,9 @@ package com.typecraft.app.engine.editor
  */
 object RichTextSerializer {
 
+    private val CHECKED_LINE_REGEX = Regex("^(\\s*)\\[x]\\s+", RegexOption.IGNORE_CASE)
+    private val UNCHECKED_LINE_REGEX = Regex("^(\\s*)\\[ ]\\s+")
+
     fun serialize(doc: RichDocumentData): String {
         val sb = StringBuilder(doc.text.length + doc.inlineSpans.size * 36 + 64)
         sb.append("{\"v\":1,\"text\":")
@@ -87,15 +90,22 @@ object RichTextSerializer {
         body: RichDocumentData,
         maxLength: Int = 240
     ): String {
-        val cleanedLines = body.text
+        val scanLimit = (maxLength * 3).coerceAtLeast(360)
+        val snippet = if (body.text.length > scanLimit) {
+            body.text.substring(0, scanLimit)
+        } else {
+            body.text
+        }
+        val cleanedLines = snippet
             .lineSequence()
             .map { line ->
                 line
-                    .replace(Regex("^(\\s*)\\[x]\\s+", RegexOption.IGNORE_CASE), "$1✓ ")
-                    .replace(Regex("^(\\s*)\\[ ]\\s+"), "$1☐ ")
+                    .replace(CHECKED_LINE_REGEX, "$1✓ ")
+                    .replace(UNCHECKED_LINE_REGEX, "$1☐ ")
                     .trim()
             }
             .filter { it.isNotEmpty() }
+            .take(12)
             .toList()
 
         val joinedBody = cleanedLines.joinToString(" · ")
