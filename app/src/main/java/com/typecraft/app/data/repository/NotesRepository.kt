@@ -53,7 +53,7 @@ class NotesRepository(
      * restores the last active note if valid, falls back to most recent active note,
      * or creates a clean blank sheet in Room.
      */
-    suspend fun resolveInitialActiveNoteId(): Long = initMutex.withLock {
+    suspend fun resolveInitialActiveNoteId(defaultCategoryId: Long? = null): Long = initMutex.withLock {
         val pendingLegacyDraft = draftDataStore.consumePendingLegacyDraft()
         if (pendingLegacyDraft != null) {
             val now = clockMs()
@@ -61,6 +61,7 @@ class NotesRepository(
                 title = pendingLegacyDraft.title,
                 subtitle = pendingLegacyDraft.subtitle,
                 body = pendingLegacyDraft.body,
+                categoryId = validateCategoryId(defaultCategoryId),
                 cursorPosition = pendingLegacyDraft.body.text.length,
                 createdAt = now,
                 updatedAt = now
@@ -85,7 +86,7 @@ class NotesRepository(
             return recent.id
         }
 
-        val freshId = createBlankNoteInternal()
+        val freshId = createBlankNoteInternal(defaultCategoryId)
         draftDataStore.saveActiveNoteId(freshId)
         return freshId
     }
@@ -94,20 +95,26 @@ class NotesRepository(
         draftDataStore.saveActiveNoteId(noteId)
     }
 
-    suspend fun createBlankNote(): Long {
-        val id = createBlankNoteInternal()
+    suspend fun createBlankNote(defaultCategoryId: Long? = null): Long {
+        val id = createBlankNoteInternal(defaultCategoryId)
         draftDataStore.saveActiveNoteId(id)
         return id
     }
 
-    private suspend fun createBlankNoteInternal(): Long {
+    private suspend fun createBlankNoteInternal(defaultCategoryId: Long? = null): Long {
         val now = clockMs()
         return noteDao.upsertNote(
             NoteEntity(
+                categoryId = validateCategoryId(defaultCategoryId),
                 createdAt = now,
                 updatedAt = now
             )
         )
+    }
+
+    private suspend fun validateCategoryId(categoryId: Long?): Long? {
+        if (categoryId == null || categoryId <= 0L) return null
+        return categoryDao.getCategoryById(categoryId)?.id
     }
 
     suspend fun saveNoteContent(
@@ -284,6 +291,99 @@ class NotesRepository(
         } else {
             labelDao.addNoteLabelCrossRef(NoteLabelCrossRef(noteId = noteId, labelId = labelId))
         }
+    }
+
+    suspend fun exportFullBackupJson(): String {
+        val notes = noteDao.getAllNotesOnce()
+        val categories = categoryDao.getAllCategoriesOnce()
+        val labels = labelDao.getAllLabelsOnce()
+        val crossRefs = labelDao.getAllCrossRefsOnce()
+        return BackupSerializer.serialize(
+            notes = notes,
+            categories = categories,
+            labels = labels,
+            crossRefs = crossRefs,
+            exportedAtEpochMs = clockMs()
+        )
+    }
+
+    suspend fun importFullBackupJson(rawJson: String): BackupImportResult {
+        val payload = BackupSerializer.deserialize(rawJson)
+
+        val existingCategories = categoryDao.getAllCategoriesOnce()
+            .associateBy { it.name.trim().lowercase() }
+            .toMutableMap()
+        val categoryIdMap = HashMap<Long, Long>()
+        var categoriesAdded = 0
+
+        for (cat in payload.categories) {
+            val key = cat.name.trim().lowercase()
+            val match = existingCategories[key]
+            if (match != null) {
+                categoryIdMap[cat.id] = match.id
+            } else {
+                val insertedId = categoryDao.insertCategory(
+                    cat.copy(id = 0L, sortOrder = categoryDao.nextSortOrder())
+                )
+                val inserted = cat.copy(id = insertedId)
+                existingCategories[key] = inserted
+                categoryIdMap[cat.id] = insertedId
+                categoriesAdded++
+            }
+        }
+
+        val existingLabels = labelDao.getAllLabelsOnce()
+            .associateBy { it.name.trim().lowercase() }
+            .toMutableMap()
+        val labelIdMap = HashMap<Long, Long>()
+        var labelsAdded = 0
+
+        for (lbl in payload.labels) {
+            val key = lbl.name.trim().lowercase()
+            val match = existingLabels[key]
+            if (match != null) {
+                labelIdMap[lbl.id] = match.id
+            } else {
+                val insertedId = labelDao.insertLabel(
+                    lbl.copy(id = 0L, sortOrder = labelDao.nextSortOrder())
+                )
+                val inserted = lbl.copy(id = insertedId)
+                existingLabels[key] = inserted
+                labelIdMap[lbl.id] = insertedId
+                labelsAdded++
+            }
+        }
+
+        val noteIdMap = HashMap<Long, Long>()
+        var notesAdded = 0
+        for (note in payload.notes) {
+            val mappedCategoryId = note.categoryId?.let { categoryIdMap[it] }
+            val insertedNoteId = noteDao.upsertNote(
+                note.copy(
+                    id = 0L,
+                    categoryId = mappedCategoryId
+                )
+            )
+            noteIdMap[note.id] = insertedNoteId
+            notesAdded++
+        }
+
+        for (ref in payload.crossRefs) {
+            val newNoteId = noteIdMap[ref.noteId] ?: continue
+            val newLabelId = labelIdMap[ref.labelId] ?: continue
+            labelDao.addNoteLabelCrossRef(NoteLabelCrossRef(noteId = newNoteId, labelId = newLabelId))
+        }
+
+        val allPinned = noteDao.getNotificationPinnedNotes()
+        if (allPinned.isNotEmpty()) {
+            notificationSync?.onPinnedNotesSynced(allPinned, allowForegroundStart = true)
+        }
+
+        return BackupImportResult(
+            notesImported = notesAdded,
+            categoriesImported = categoriesAdded,
+            labelsImported = labelsAdded
+        )
     }
 
     fun formatShareText(item: NoteWithRelations): String = buildString {

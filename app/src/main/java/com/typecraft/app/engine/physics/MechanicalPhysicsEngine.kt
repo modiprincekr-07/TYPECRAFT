@@ -29,7 +29,8 @@ class MechanicalPhysicsEngine(
     private val onHapticTrigger: ((isDelete: Boolean) -> Unit)? = null,
     val particleSystem: ParticleSystem = ParticleSystem(),
     initialTuning: MechanicalTuningParams = MechanicalTuningParams(),
-    initialReducedMotion: Boolean = false
+    initialReducedMotion: Boolean = false,
+    initialHapticsEnabled: Boolean = true
 ) {
     private val capsuleXAnim = Animatable(0f)
     private val capsuleYAnim = Animatable(0f)
@@ -48,6 +49,10 @@ class MechanicalPhysicsEngine(
 
     @Volatile
     var reducedMotion: Boolean = initialReducedMotion
+        private set
+
+    @Volatile
+    var hapticsEnabled: Boolean = initialHapticsEnabled
         private set
 
     private var hasInitialAnchor = false
@@ -91,6 +96,10 @@ class MechanicalPhysicsEngine(
 
     fun setReducedMotion(enabled: Boolean) {
         reducedMotion = enabled
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        hapticsEnabled = enabled
     }
 
     /**
@@ -137,17 +146,20 @@ class MechanicalPhysicsEngine(
             regime == CarriageMotionRegime.CARRIAGE_RETURN -> SpringProfiles.tunedSpring(
                 baseStiffness = SpringProfiles.CARRIAGE_RETURN_STIFFNESS,
                 baseDamping = SpringProfiles.CARRIAGE_RETURN_DAMPING,
-                bounceMultiplier = currentTuning.bounce
+                bounceMultiplier = currentTuning.bounce,
+                stiffnessMultiplier = currentTuning.stiffnessMultiplier
             )
             regime == CarriageMotionRegime.CURSOR_JUMP -> SpringProfiles.tunedSpring(
                 baseStiffness = SpringProfiles.CURSOR_JUMP_STIFFNESS,
                 baseDamping = SpringProfiles.CURSOR_JUMP_DAMPING,
-                bounceMultiplier = currentTuning.bounce
+                bounceMultiplier = currentTuning.bounce,
+                stiffnessMultiplier = currentTuning.stiffnessMultiplier
             )
             else -> SpringProfiles.tunedSpring(
                 baseStiffness = SpringProfiles.ESCAPEMENT_STIFFNESS,
                 baseDamping = SpringProfiles.ESCAPEMENT_DAMPING,
-                bounceMultiplier = currentTuning.bounce
+                bounceMultiplier = currentTuning.bounce,
+                stiffnessMultiplier = currentTuning.stiffnessMultiplier
             )
         }
 
@@ -218,7 +230,7 @@ class MechanicalPhysicsEngine(
         isDelete: Boolean = false,
         triggerHaptic: Boolean = true
     ) {
-        if (triggerHaptic) {
+        if (triggerHaptic && hapticsEnabled) {
             hapticFeedback?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onHapticTrigger?.invoke(isDelete)
         }
@@ -234,6 +246,7 @@ class MechanicalPhysicsEngine(
                 baseStiffness = SpringProfiles.RECOIL_OFFSET_Y_STIFFNESS,
                 baseDamping = SpringProfiles.RECOIL_OFFSET_Y_DAMPING,
                 bounceMultiplier = currentTuning.bounce,
+                stiffnessMultiplier = currentTuning.stiffnessMultiplier,
                 visibilityThreshold = 0.1f
             )
         }
@@ -245,6 +258,7 @@ class MechanicalPhysicsEngine(
                 baseStiffness = SpringProfiles.RECOIL_TILT_STIFFNESS,
                 baseDamping = SpringProfiles.RECOIL_TILT_DAMPING,
                 bounceMultiplier = currentTuning.bounce,
+                stiffnessMultiplier = currentTuning.stiffnessMultiplier,
                 visibilityThreshold = 0.02f
             )
         }
@@ -392,6 +406,7 @@ fun rememberMechanicalPhysicsEngine(
     viewportHeightProvider: () -> Float,
     tuning: MechanicalTuningParams = MechanicalTuningParams(),
     reducedMotion: Boolean = false,
+    hapticsEnabled: Boolean = true,
     onHapticTrigger: ((isDelete: Boolean) -> Unit)? = null
 ): MechanicalPhysicsEngine {
     val scope = rememberCoroutineScope()
@@ -403,7 +418,8 @@ fun rememberMechanicalPhysicsEngine(
             hapticFeedback = haptic,
             onHapticTrigger = onHapticTrigger,
             initialTuning = tuning,
-            initialReducedMotion = reducedMotion
+            initialReducedMotion = reducedMotion,
+            initialHapticsEnabled = hapticsEnabled
         )
     }
 
@@ -413,6 +429,10 @@ fun rememberMechanicalPhysicsEngine(
 
     LaunchedEffect(reducedMotion) {
         engine.setReducedMotion(reducedMotion)
+    }
+
+    LaunchedEffect(hapticsEnabled) {
+        engine.setHapticsEnabled(hapticsEnabled)
     }
 
     LaunchedEffect(engine) {

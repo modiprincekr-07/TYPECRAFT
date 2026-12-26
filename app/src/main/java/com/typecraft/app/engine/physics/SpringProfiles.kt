@@ -19,12 +19,14 @@ enum class CarriageMotionRegime {
 @Immutable
 data class MechanicalTuningParams(
     val bounce: Float = 1.0f,
+    val stiffnessMultiplier: Float = 1.0f,
     val gravity: Float = 1.0f,
     val sparkIntensity: Float = 1.0f,
     val lightIntensity: Float = 1.0f
 ) {
     fun clamped(): MechanicalTuningParams = MechanicalTuningParams(
         bounce = bounce.coerceIn(0.25f, 1.8f),
+        stiffnessMultiplier = stiffnessMultiplier.coerceIn(0.45f, 1.6f),
         gravity = gravity.coerceIn(0.2f, 2.5f),
         sparkIntensity = sparkIntensity.coerceIn(0f, 2.0f),
         lightIntensity = lightIntensity.coerceIn(0f, 1.6f)
@@ -174,14 +176,17 @@ object SpringProfiles {
         baseStiffness: Float,
         baseDamping: Float,
         bounceMultiplier: Float,
+        stiffnessMultiplier: Float = 1.0f,
         visibilityThreshold: Float = PIXEL_VISIBILITY_THRESHOLD
     ): SpringSpec<Float> {
         val safeBounce = bounceMultiplier.coerceIn(0.25f, 1.8f)
+        val safeStiffness = (baseStiffness * stiffnessMultiplier.coerceIn(0.45f, 1.6f))
+            .coerceIn(120f, 3500f)
         val dampingAdjustment = (1f - safeBounce) * 0.22f
         val tunedDamping = (baseDamping + dampingAdjustment).coerceIn(0.45f, 1.0f)
         return SpringSpec(
             dampingRatio = tunedDamping,
-            stiffness = baseStiffness,
+            stiffness = safeStiffness,
             visibilityThreshold = visibilityThreshold
         )
     }

@@ -8,13 +8,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.typecraft.app.data.local.StudioPreferences
 import com.typecraft.app.notifications.NotificationActions
 import com.typecraft.app.notifications.PinnedNoteDeepLink
 import com.typecraft.app.ui.screens.DeepLinkCommand
 import com.typecraft.app.ui.screens.TypecraftStudioPagerHost
 import com.typecraft.app.ui.theme.TypecraftTheme
+import com.typecraft.app.ui.theme.buildTypecraftTypography
 
 class MainActivity : ComponentActivity() {
 
@@ -32,18 +35,33 @@ class MainActivity : ComponentActivity() {
         val controlsDataStore = app.editorControlsDataStore
         val draftDataStore = app.activeDraftDataStore
         val notesRepository = app.notesRepository
+        val settingsRepository = app.settingsRepository
         val applicationScope = app.applicationScope
 
         setContent {
             val themeMode by themeManager.themeMode.collectAsStateWithLifecycle()
             val isInitialized by themeManager.isInitialized.collectAsStateWithLifecycle()
+            val studioPreferences by settingsRepository.studioPreferences.collectAsStateWithLifecycle(
+                initialValue = StudioPreferences()
+            )
+            val typography = remember(studioPreferences.fontVariant, studioPreferences.fontScale) {
+                buildTypecraftTypography(
+                    variant = studioPreferences.fontVariant,
+                    fontScale = studioPreferences.fontScale
+                )
+            }
 
             if (isInitialized) {
-                TypecraftTheme(themeMode = themeMode) {
+                TypecraftTheme(
+                    themeMode = themeMode,
+                    typography = typography
+                ) {
                     TypecraftStudioPagerHost(
                         controlsDataStore = controlsDataStore,
                         draftDataStore = draftDataStore,
                         notesRepository = notesRepository,
+                        settingsRepository = settingsRepository,
+                        studioPreferences = studioPreferences,
                         persistScope = applicationScope,
                         themeMode = themeMode,
                         deepLinkCommand = activeDeepLinkCommand,

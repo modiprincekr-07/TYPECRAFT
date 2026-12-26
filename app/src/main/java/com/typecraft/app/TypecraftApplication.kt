@@ -4,10 +4,12 @@ import android.app.Application
 import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
 import com.typecraft.app.data.local.NoteEntity
+import com.typecraft.app.data.local.StudioSettingsDataStore
 import com.typecraft.app.data.local.ThemePreferencesDataStore
 import com.typecraft.app.data.local.TypecraftDatabase
 import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.data.repository.PinnedNotificationSync
+import com.typecraft.app.data.repository.SettingsRepository
 import com.typecraft.app.notifications.PinnedNoteNotificationManager
 import com.typecraft.app.ui.theme.ThemeManager
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +26,10 @@ class TypecraftApplication : Application() {
 
     val editorControlsDataStore: EditorControlsDataStore by lazy {
         EditorControlsDataStore(applicationContext)
+    }
+
+    val studioSettingsDataStore: StudioSettingsDataStore by lazy {
+        StudioSettingsDataStore(applicationContext)
     }
 
     val activeDraftDataStore: ActiveDraftDataStore by lazy {
@@ -69,6 +75,14 @@ class TypecraftApplication : Application() {
         ThemeManager(
             preferencesDataStore = themePreferencesDataStore,
             scope = applicationScope
+        )
+    }
+
+    val settingsRepository: SettingsRepository by lazy {
+        SettingsRepository(
+            themeManager = themeManager,
+            studioSettingsDataStore = studioSettingsDataStore,
+            editorControlsDataStore = editorControlsDataStore
         )
     }
 

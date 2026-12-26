@@ -30,7 +30,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlsDataStore
+import com.typecraft.app.data.local.StudioPreferences
 import com.typecraft.app.data.repository.NotesRepository
+import com.typecraft.app.data.repository.SettingsRepository
 import com.typecraft.app.ui.components.PaperGrainOverlay
 import com.typecraft.app.ui.components.TypecraftPage
 import com.typecraft.app.ui.components.VintagePageIndicatorBar
@@ -71,6 +73,8 @@ fun TypecraftStudioPagerHost(
     controlsDataStore: EditorControlsDataStore,
     draftDataStore: ActiveDraftDataStore,
     notesRepository: NotesRepository,
+    settingsRepository: SettingsRepository? = null,
+    studioPreferences: StudioPreferences = StudioPreferences(),
     persistScope: CoroutineScope,
     themeMode: TypecraftThemeMode,
     deepLinkCommand: DeepLinkCommand? = null,
@@ -94,7 +98,9 @@ fun TypecraftStudioPagerHost(
 
     LaunchedEffect(notesRepository) {
         if (activeNoteId == null) {
-            activeNoteId = notesRepository.resolveInitialActiveNoteId()
+            activeNoteId = notesRepository.resolveInitialActiveNoteId(
+                defaultCategoryId = studioPreferences.defaultCategoryId
+            )
         }
     }
 
@@ -121,7 +127,9 @@ fun TypecraftStudioPagerHost(
             if (currentId != null) {
                 val existing = notesRepository.getNoteWithRelations(currentId)?.note
                 if (existing == null || existing.isTrashed) {
-                    activeNoteId = notesRepository.resolveInitialActiveNoteId()
+                    activeNoteId = notesRepository.resolveInitialActiveNoteId(
+                        defaultCategoryId = studioPreferences.defaultCategoryId
+                    )
                 }
             }
         }
@@ -246,6 +254,7 @@ fun TypecraftStudioPagerHost(
                         onToggleTheme = onToggleTheme,
                         notesRepository = notesRepository,
                         activeNoteId = activeNoteId,
+                        studioPreferences = studioPreferences,
                         persistScope = persistScope,
                         draftDataStore = draftDataStore,
                         focusRequestToken = editorFocusRequestToken,
@@ -268,7 +277,9 @@ fun TypecraftStudioPagerHost(
                         },
                         onCreateNewNote = {
                             scope.launch {
-                                val newId = notesRepository.createBlankNote()
+                                val newId = notesRepository.createBlankNote(
+                                    defaultCategoryId = studioPreferences.defaultCategoryId
+                                )
                                 activeNoteId = newId
                                 pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
                             }
@@ -279,7 +290,11 @@ fun TypecraftStudioPagerHost(
                     )
                     TypecraftPage.SETTINGS.index -> SettingsScreen(
                         themeMode = themeMode,
-                        onSelectTheme = onSelectTheme
+                        onSelectTheme = onSelectTheme,
+                        settingsRepository = settingsRepository,
+                        notesRepository = notesRepository,
+                        activeNoteId = activeNoteId,
+                        studioPreferences = studioPreferences
                     )
                 }
             }

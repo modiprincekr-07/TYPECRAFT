@@ -22,6 +22,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE isTrashed = 0 AND isNotificationPinned = 1 ORDER BY updatedAt DESC")
     suspend fun getNotificationPinnedNotes(): List<NoteEntity>
 
+    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
+    suspend fun getAllNotesOnce(): List<NoteEntity>
+
     @Transaction
     @Query("SELECT * FROM notes WHERE id = :noteId")
     fun observeNoteWithRelations(noteId: Long): Flow<NoteWithRelations?>

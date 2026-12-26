@@ -84,6 +84,7 @@ import com.typecraft.app.data.local.ActiveDraftDataStore
 import com.typecraft.app.data.local.EditorControlParam
 import com.typecraft.app.data.local.EditorControlSettings
 import com.typecraft.app.data.local.EditorControlsDataStore
+import com.typecraft.app.data.local.StudioPreferences
 import com.typecraft.app.data.repository.NotesRepository
 import com.typecraft.app.engine.editor.CaretTracker
 import com.typecraft.app.engine.editor.EditorHistorySnapshot
@@ -139,6 +140,7 @@ fun HomeEditorScreen(
     onToggleTheme: () -> Unit,
     notesRepository: NotesRepository? = null,
     activeNoteId: Long? = null,
+    studioPreferences: StudioPreferences = StudioPreferences(),
     persistScope: CoroutineScope? = null,
     draftDataStore: ActiveDraftDataStore? = null,
     focusRequestToken: Long = 0L,
@@ -165,19 +167,28 @@ fun HomeEditorScreen(
         initialValue = EditorControlSettings()
     )
     var localSettings by remember { mutableStateOf(persistedSettings) }
-    var hasUserAdjustedControl by remember { mutableStateOf(false) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
 
-    LaunchedEffect(persistedSettings) {
-        if (!hasUserAdjustedControl) {
+    LaunchedEffect(persistedSettings, isDraggingSlider) {
+        if (!isDraggingSlider) {
             localSettings = persistedSettings
         }
     }
 
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
+    val preset = studioPreferences.physicsPreset
     val physicsEngine = rememberMechanicalPhysicsEngine(
         viewportWidthProvider = { stageSize.width.toFloat() },
         viewportHeightProvider = { stageSize.height.toFloat() },
-        tuning = MechanicalTuningParams(lightIntensity = localSettings.light)
+        tuning = MechanicalTuningParams(
+            bounce = preset.bounceMultiplier,
+            stiffnessMultiplier = preset.stiffnessMultiplier,
+            gravity = preset.gravityMultiplier,
+            sparkIntensity = preset.sparkMultiplier,
+            lightIntensity = localSettings.light
+        ),
+        reducedMotion = studioPreferences.reducedMotion,
+        hapticsEnabled = studioPreferences.hapticsEnabled
     )
 
     // Single source of truth text states + rich document + undo/redo stack
@@ -1040,29 +1051,30 @@ fun HomeEditorScreen(
             // Compact Mechanical Control Panel
             MechanicalControlPanel(
                 settings = localSettings,
+                hapticsEnabled = studioPreferences.hapticsEnabled,
                 onParameterChange = { param, nextValue ->
-                    hasUserAdjustedControl = true
                     localSettings = localSettings.withValue(param, nextValue)
                     scope.launch {
                         controlsDataStore.saveParameter(param, nextValue)
                     }
                 },
                 onParameterReset = { param ->
-                    hasUserAdjustedControl = true
                     localSettings = localSettings.withValue(param, param.defaultValue)
                     scope.launch {
                         controlsDataStore.saveParameter(param, param.defaultValue)
                     }
                 },
                 onToggleExpanded = {
-                    hasUserAdjustedControl = true
                     val nextExpanded = !localSettings.isPanelExpanded
                     localSettings = localSettings.copy(isPanelExpanded = nextExpanded)
                     scope.launch {
                         controlsDataStore.savePanelExpanded(nextExpanded)
                     }
                 },
-                onDragActiveChange = onSliderDragActiveChange
+                onDragActiveChange = { active ->
+                    isDraggingSlider = active
+                    onSliderDragActiveChange(active)
+                }
             )
         }
     }

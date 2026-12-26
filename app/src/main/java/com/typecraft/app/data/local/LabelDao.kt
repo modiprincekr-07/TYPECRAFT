@@ -12,6 +12,12 @@ interface LabelDao {
     @Query("SELECT * FROM labels ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
     fun observeLabels(): Flow<List<LabelEntity>>
 
+    @Query("SELECT * FROM labels ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
+    suspend fun getAllLabelsOnce(): List<LabelEntity>
+
+    @Query("SELECT * FROM note_label_cross_ref")
+    suspend fun getAllCrossRefsOnce(): List<NoteLabelCrossRef>
+
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM labels")
     suspend fun nextSortOrder(): Int
 

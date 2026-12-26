@@ -61,6 +61,7 @@ fun MechanicalParameterSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     onReset: () -> Unit,
+    hapticsEnabled: Boolean = true,
     onDragActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -116,7 +117,9 @@ fun MechanicalParameterSlider(
                             enabled = !isDefault,
                             role = Role.Button,
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                                 onReset()
                             }
                         )
@@ -152,7 +155,9 @@ fun MechanicalParameterSlider(
                             val width = size.width.toFloat().coerceAtLeast(1f)
                             val tappedFraction = (down.position.x / width).coerceIn(0f, 1f)
                             val tappedValue = param.min + tappedFraction * (param.max - param.min)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                             latestOnValueChange(param.clamp(tappedValue))
 
                             var activePointerId = down.id
@@ -270,6 +275,7 @@ fun MechanicalControlPanel(
     onParameterChange: (EditorControlParam, Float) -> Unit,
     onParameterReset: (EditorControlParam) -> Unit,
     onToggleExpanded: () -> Unit,
+    hapticsEnabled: Boolean = true,
     onDragActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -311,7 +317,9 @@ fun MechanicalControlPanel(
                         indication = null,
                         role = Role.Switch,
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                             onToggleExpanded()
                         }
                     )
@@ -357,6 +365,7 @@ fun MechanicalControlPanel(
                     SliderCell(
                         param = EditorControlParam.LIGHT,
                         settings = settings,
+                        hapticsEnabled = hapticsEnabled,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
                         onDragActiveChange = onDragActiveChange,
@@ -365,6 +374,7 @@ fun MechanicalControlPanel(
                     SliderCell(
                         param = EditorControlParam.LOW,
                         settings = settings,
+                        hapticsEnabled = hapticsEnabled,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
                         onDragActiveChange = onDragActiveChange,
@@ -373,6 +383,7 @@ fun MechanicalControlPanel(
                     SliderCell(
                         param = EditorControlParam.SPREAD,
                         settings = settings,
+                        hapticsEnabled = hapticsEnabled,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
                         onDragActiveChange = onDragActiveChange,
@@ -387,6 +398,7 @@ fun MechanicalControlPanel(
                     SliderCell(
                         param = EditorControlParam.FALL,
                         settings = settings,
+                        hapticsEnabled = hapticsEnabled,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
                         onDragActiveChange = onDragActiveChange,
@@ -395,6 +407,7 @@ fun MechanicalControlPanel(
                     SliderCell(
                         param = EditorControlParam.REACH,
                         settings = settings,
+                        hapticsEnabled = hapticsEnabled,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
                         onDragActiveChange = onDragActiveChange,
@@ -403,6 +416,7 @@ fun MechanicalControlPanel(
                     SliderCell(
                         param = EditorControlParam.SIZE,
                         settings = settings,
+                        hapticsEnabled = hapticsEnabled,
                         onParameterChange = onParameterChange,
                         onParameterReset = onParameterReset,
                         onDragActiveChange = onDragActiveChange,
@@ -418,6 +432,7 @@ fun MechanicalControlPanel(
 private fun SliderCell(
     param: EditorControlParam,
     settings: EditorControlSettings,
+    hapticsEnabled: Boolean,
     onParameterChange: (EditorControlParam, Float) -> Unit,
     onParameterReset: (EditorControlParam) -> Unit,
     onDragActiveChange: (Boolean) -> Unit,
@@ -428,6 +443,7 @@ private fun SliderCell(
         value = settings.valueFor(param),
         onValueChange = { next -> onParameterChange(param, next) },
         onReset = { onParameterReset(param) },
+        hapticsEnabled = hapticsEnabled,
         onDragActiveChange = onDragActiveChange,
         modifier = modifier
     )

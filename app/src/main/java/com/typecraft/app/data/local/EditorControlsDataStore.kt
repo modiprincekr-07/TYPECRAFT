@@ -129,6 +129,14 @@ class EditorControlsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun resetAllToDefaults() {
+        context.editorControlsDataStore.edit { prefs ->
+            EditorControlParam.entries.forEach { param ->
+                prefs[keyFor(param)] = param.defaultValue
+            }
+        }
+    }
+
     private fun keyFor(param: EditorControlParam): Preferences.Key<Float> = when (param) {
         EditorControlParam.LIGHT -> Keys.LIGHT
         EditorControlParam.LOW -> Keys.LOW
