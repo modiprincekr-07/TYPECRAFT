@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/dev_avatar,@drawable/ic_typewriter_notification,@layout/notification_pinned_checklist,@layout/notification_pinned_checklist_collapsed" />

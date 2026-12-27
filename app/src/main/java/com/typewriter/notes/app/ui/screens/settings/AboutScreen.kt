@@ -2,6 +2,7 @@ package com.typewriter.notes.app.ui.screens.settings
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -37,8 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,11 +57,12 @@ import com.typewriter.notes.app.R
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.update.GitHubReleaseInfo
 import com.typewriter.notes.app.update.UpdateChecker
+import com.typewriter.notes.app.update.UpdateDownloadOutcome
 import com.typewriter.notes.app.update.UpdateStatus
 
 /**
  * Dedicated About page accessible from [SettingsScreen].
- * Displays app identity, developer credits, GitHub links, and manual update checking.
+ * Displays app identity, developer profile, Telegram & GitHub links, update checker, and other apps.
  */
 @Composable
 fun AboutScreen(
@@ -81,6 +86,7 @@ fun AboutScreen(
     }
 
     var selectedReleaseForDialog by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+    var downloadFeedback by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = modifier
@@ -208,16 +214,25 @@ fun AboutScreen(
 
             // Developer Section
             IosSettingsSection(title = "DEVELOPER") {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Image(
+                        painter = painterResource(R.drawable.dev_avatar),
+                        contentDescription = UpdateChecker.DEVELOPER_NAME,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, colors.hairlineBorder, CircleShape)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         BasicText(
                             text = UpdateChecker.DEVELOPER_NAME,
@@ -230,12 +245,20 @@ fun AboutScreen(
                             text = UpdateChecker.DEVELOPER_HANDLE,
                             style = typography.metadata.copy(color = colors.capsuleAccent)
                         )
+                        BasicText(
+                            text = "Minimalist, privacy-first, open-source Android apps.",
+                            style = typography.metadata.copy(color = colors.inkSecondary)
+                        )
                     }
-                    BasicText(
-                        text = "Independent Android developer building minimalist, privacy-first, open-source apps.",
-                        style = typography.metadata.copy(color = colors.inkSecondary)
-                    )
                 }
+                IosInsetDivider()
+                IosNavigationRow(
+                    title = "Contact on Telegram",
+                    subtitle = UpdateChecker.TELEGRAM_URL,
+                    onClick = {
+                        UpdateChecker.openExternalUrl(context, UpdateChecker.TELEGRAM_URL)
+                    }
+                )
             }
 
             // Open Source Links Section
@@ -370,6 +393,13 @@ fun AboutScreen(
                             style = typography.metadata.copy(color = colors.inkSecondary)
                         )
 
+                        if (downloadFeedback != null) {
+                            BasicText(
+                                text = downloadFeedback!!,
+                                style = typography.metadata.copy(color = colors.capsuleAccent)
+                            )
+                        }
+
                         val downloadInteraction = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
@@ -381,7 +411,16 @@ fun AboutScreen(
                                     indication = null,
                                     role = Role.Button,
                                     onClick = {
-                                        UpdateChecker.openExternalUrl(context, release.downloadUrl)
+                                        downloadFeedback = when (
+                                            val outcome = UpdateChecker.downloadAndInstallUpdate(context, release)
+                                        ) {
+                                            is UpdateDownloadOutcome.Enqueued ->
+                                                "Downloading ${outcome.fileName} — check notification shade"
+                                            is UpdateDownloadOutcome.OpenedExternally ->
+                                                "Opening release download..."
+                                            UpdateDownloadOutcome.Failed ->
+                                                "Unable to start download"
+                                        }
                                     }
                                 )
                                 .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -405,6 +444,17 @@ fun AboutScreen(
                         }
                     }
                 }
+            }
+
+            // My Other Apps Section
+            IosSettingsSection(title = "MY OTHER APPS") {
+                IosNavigationRow(
+                    title = "The Dialer",
+                    subtitle = UpdateChecker.OTHER_APP_THE_DIALER_URL,
+                    onClick = {
+                        UpdateChecker.openExternalUrl(context, UpdateChecker.OTHER_APP_THE_DIALER_URL)
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -534,7 +584,7 @@ fun VintageUpdateDialog(
                             indication = null,
                             role = Role.Button,
                             onClick = {
-                                UpdateChecker.openExternalUrl(context, release.downloadUrl)
+                                UpdateChecker.downloadAndInstallUpdate(context, release)
                                 onDismiss()
                             }
                         )
