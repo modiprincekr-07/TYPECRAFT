@@ -34,23 +34,28 @@
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/Screenshot_20261227-134523_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-134528_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-134536_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-134540_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-134523_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-134528_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-134536_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-134540_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-134613_Typewriter%20Notes.png" width="19%" />
 </p>
 <p align="center">
-  <img src="screenshots/Screenshot_20261227-134554_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-134613_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-150513_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-150515_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-150513_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-150515_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-150518_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-150643_Typewriter%20Notes.png" width="19%" />
+  <img src="screenshots/Screenshot_20261227-162100_Typewriter%20Notes.png" width="19%" />
 </p>
+
+### Full Settings Overview
+
 <p align="center">
-  <img src="screenshots/Screenshot_20261227-150518_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-150528_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-150643_Typewriter%20Notes.png" width="23%" />
-  <img src="screenshots/Screenshot_20261227-162100_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-134554_Typewriter%20Notes.png" width="32%" />
+  &nbsp;&nbsp;
+  <img src="screenshots/Screenshot_20261227-150528_Typewriter%20Notes.png" width="32%" />
 </p>
+
 
 
 ## Download
