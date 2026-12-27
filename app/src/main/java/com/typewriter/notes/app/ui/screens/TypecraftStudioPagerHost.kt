@@ -1,18 +1,25 @@
 package com.typewriter.notes.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -23,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.typewriter.notes.app.data.local.ActiveDraftDataStore
@@ -56,14 +64,22 @@ internal fun shouldEnablePagerSwipe(
     isSliderDragging: Boolean,
     isSelectionActive: Boolean,
     isEditorVerticalScrolling: Boolean,
-    isToolbarScrolling: Boolean = false
-): Boolean = !isSliderDragging && !isSelectionActive && !isEditorVerticalScrolling && !isToolbarScrolling
+    isToolbarScrolling: Boolean = false,
+    isImeVisible: Boolean = false,
+    isDeckTouchActive: Boolean = false
+): Boolean = !isSliderDragging &&
+    !isSelectionActive &&
+    !isEditorVerticalScrolling &&
+    !isToolbarScrolling &&
+    !isImeVisible &&
+    !isDeckTouchActive
 
 /**
  * Home-first [HorizontalPager] architecture anchored on Page 1 ([HomeEditorScreen]).
  * The studio desk backdrop stays calm and continuous while the warm spotlight and particles
  * remain strictly clipped inside the physical paper sheet on Page 1.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TypecraftStudioPagerHost(
     controlsDataStore: EditorControlsDataStore,
@@ -136,13 +152,37 @@ fun TypecraftStudioPagerHost(
     var isEditorVerticalScrolling by remember { mutableStateOf(false) }
     var isToolbarScrolling by remember { mutableStateOf(false) }
     var isLibraryChildScrolling by remember { mutableStateOf(false) }
+    var isDeckTouchActive by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+
+    BackHandler(enabled = pagerState.currentPage != TypecraftPage.TYPE.index) {
+        scope.launch {
+            pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+        }
+    }
 
     val pagerSwipeEnabled = shouldEnablePagerSwipe(
         isSliderDragging = isSliderDragging,
         isSelectionActive = isSelectionActive,
         isEditorVerticalScrolling = isEditorVerticalScrolling,
-        isToolbarScrolling = isToolbarScrolling || isLibraryChildScrolling
+        isToolbarScrolling = isToolbarScrolling || isLibraryChildScrolling,
+        isImeVisible = isImeVisible,
+        isDeckTouchActive = isDeckTouchActive
     )
+
+    // Prevent child BasicTextField BringIntoView requests (including horizontally shifted paper)
+    // from ever causing HorizontalPager to auto-scroll to Archive/Pinned on tap or focus.
+    val parentBringIntoViewSpec = LocalBringIntoViewSpec.current
+    val pagerNoOpBringIntoViewSpec = remember {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float
+            ): Float = 0f
+        }
+    }
 
     val pagerFlingBehavior = PagerDefaults.flingBehavior(
         state = pagerState,
@@ -179,80 +219,85 @@ fun TypecraftStudioPagerHost(
                 onToggleTheme = onToggleTheme
             )
 
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = pagerSwipeEnabled,
-                flingBehavior = pagerFlingBehavior,
-                beyondViewportPageCount = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) { pageIndex ->
-                when (pageIndex) {
-                    TypecraftPage.PINNED.index -> PinnedVaultScreen(
-                        notesRepository = notesRepository,
-                        onOpenNote = { noteId ->
-                            scope.launch {
-                                notesRepository.setActiveNoteId(noteId)
-                                activeNoteId = noteId
-                                pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
-                            }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides pagerNoOpBringIntoViewSpec) {
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = pagerSwipeEnabled,
+                    flingBehavior = pagerFlingBehavior,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) { pageIndex ->
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides parentBringIntoViewSpec) {
+                        when (pageIndex) {
+                            TypecraftPage.PINNED.index -> PinnedVaultScreen(
+                                notesRepository = notesRepository,
+                                onOpenNote = { noteId ->
+                                    scope.launch {
+                                        notesRepository.setActiveNoteId(noteId)
+                                        activeNoteId = noteId
+                                        pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+                                    }
+                                }
+                            )
+                            TypecraftPage.TYPE.index -> HomeEditorScreen(
+                                controlsDataStore = controlsDataStore,
+                                themeMode = themeMode,
+                                onToggleTheme = onToggleTheme,
+                                notesRepository = notesRepository,
+                                activeNoteId = activeNoteId,
+                                studioPreferences = studioPreferences,
+                                soundEngine = soundEngine,
+                                persistScope = persistScope,
+                                draftDataStore = draftDataStore,
+                                focusRequestToken = editorFocusRequestToken,
+                                focusTargetNoteId = editorFocusTargetNoteId,
+                                hostedInPager = true,
+                                onNoteCreated = { freshId ->
+                                    activeNoteId = freshId
+                                    editorFocusTargetNoteId = freshId
+                                    editorFocusRequestToken++
+                                },
+                                onSliderDragActiveChange = { active -> isSliderDragging = active },
+                                onSelectionActiveChange = { active -> isSelectionActive = active },
+                                onVerticalScrollActiveChange = { active -> isEditorVerticalScrolling = active },
+                                onToolbarScrollActiveChange = { active -> isToolbarScrolling = active },
+                                onDeckTouchActiveChange = { active -> isDeckTouchActive = active }
+                            )
+                            TypecraftPage.ARCHIVE.index -> LibraryScreen(
+                                notesRepository = notesRepository,
+                                activeNoteId = activeNoteId,
+                                onOpenNote = { noteId ->
+                                    scope.launch {
+                                        notesRepository.setActiveNoteId(noteId)
+                                        activeNoteId = noteId
+                                        pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+                                    }
+                                },
+                                onCreateNewNote = {
+                                    scope.launch {
+                                        val newId = notesRepository.createBlankNote(
+                                            defaultCategoryId = studioPreferences.defaultCategoryId
+                                        )
+                                        activeNoteId = newId
+                                        pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+                                    }
+                                },
+                                onHorizontalChildScrollChange = { active ->
+                                    isLibraryChildScrolling = active
+                                }
+                            )
+                            TypecraftPage.SETTINGS.index -> SettingsScreen(
+                                themeMode = themeMode,
+                                onSelectTheme = onSelectTheme,
+                                settingsRepository = settingsRepository,
+                                notesRepository = notesRepository,
+                                activeNoteId = activeNoteId,
+                                studioPreferences = studioPreferences
+                            )
                         }
-                    )
-                    TypecraftPage.TYPE.index -> HomeEditorScreen(
-                        controlsDataStore = controlsDataStore,
-                        themeMode = themeMode,
-                        onToggleTheme = onToggleTheme,
-                        notesRepository = notesRepository,
-                        activeNoteId = activeNoteId,
-                        studioPreferences = studioPreferences,
-                        soundEngine = soundEngine,
-                        persistScope = persistScope,
-                        draftDataStore = draftDataStore,
-                        focusRequestToken = editorFocusRequestToken,
-                        focusTargetNoteId = editorFocusTargetNoteId,
-                        hostedInPager = true,
-                        onNoteCreated = { freshId ->
-                            activeNoteId = freshId
-                            editorFocusTargetNoteId = freshId
-                            editorFocusRequestToken++
-                        },
-                        onSliderDragActiveChange = { active -> isSliderDragging = active },
-                        onSelectionActiveChange = { active -> isSelectionActive = active },
-                        onVerticalScrollActiveChange = { active -> isEditorVerticalScrolling = active },
-                        onToolbarScrollActiveChange = { active -> isToolbarScrolling = active }
-                    )
-                    TypecraftPage.ARCHIVE.index -> LibraryScreen(
-                        notesRepository = notesRepository,
-                        activeNoteId = activeNoteId,
-                        onOpenNote = { noteId ->
-                            scope.launch {
-                                notesRepository.setActiveNoteId(noteId)
-                                activeNoteId = noteId
-                                pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
-                            }
-                        },
-                        onCreateNewNote = {
-                            scope.launch {
-                                val newId = notesRepository.createBlankNote(
-                                    defaultCategoryId = studioPreferences.defaultCategoryId
-                                )
-                                activeNoteId = newId
-                                pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
-                            }
-                        },
-                        onHorizontalChildScrollChange = { active ->
-                            isLibraryChildScrolling = active
-                        }
-                    )
-                    TypecraftPage.SETTINGS.index -> SettingsScreen(
-                        themeMode = themeMode,
-                        onSelectTheme = onSelectTheme,
-                        settingsRepository = settingsRepository,
-                        notesRepository = notesRepository,
-                        activeNoteId = activeNoteId,
-                        studioPreferences = studioPreferences
-                    )
+                    }
                 }
             }
         }

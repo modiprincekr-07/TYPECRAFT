@@ -2,6 +2,7 @@ package com.typewriter.notes.app.ui.screens.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,12 +117,21 @@ fun SettingsScreen(
     var hasNotifPermission by remember {
         mutableStateOf(PinnedNoteNotificationManager.hasNotificationPermission(context))
     }
+    var isIgnoringBatteryOptimizations by remember {
+        mutableStateOf(
+            (context.getSystemService(PowerManager::class.java))
+                ?.isIgnoringBatteryOptimizations(context.packageName) == true
+        )
+    }
     var studioFeedback by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotifPermission = PinnedNoteNotificationManager.hasNotificationPermission(context)
+                isIgnoringBatteryOptimizations =
+                    (context.getSystemService(PowerManager::class.java))
+                        ?.isIgnoringBatteryOptimizations(context.packageName) == true
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -424,6 +434,26 @@ fun SettingsScreen(
                     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                     }
+                    runCatching { context.startActivity(intent) }.onFailure {
+                        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                        }
+                        runCatching { context.startActivity(fallback) }
+                    }
+                }
+            )
+            IosInsetDivider()
+            IosNavigationRow(
+                title = "Unrestricted Battery Mode",
+                subtitle = if (isIgnoringBatteryOptimizations) {
+                    "Exempt from Battery Saver & Doze — pinned notes stay alive"
+                } else {
+                    "Allow unrestricted background use so Battery Saver never clears pinned notes"
+                },
+                statusText = if (isIgnoringBatteryOptimizations) "Unrestricted" else "Optimized",
+                statusColor = if (isIgnoringBatteryOptimizations) colors.capsuleAccent else colors.inkSecondary,
+                onClick = {
+                    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                     runCatching { context.startActivity(intent) }.onFailure {
                         val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.fromParts("package", context.packageName, null)

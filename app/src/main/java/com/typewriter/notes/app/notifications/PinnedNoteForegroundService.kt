@@ -7,6 +7,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import com.typewriter.notes.app.TypecraftApplication
+import kotlinx.coroutines.launch
 
 /**
  * Lightweight foreground anchor hosting the grouped TYPECRAFT pinned-note summary notification
@@ -46,6 +48,16 @@ class PinnedNoteForegroundService : Service() {
                 PinnedNoteNotificationManager.FOREGROUND_ANCHOR_ID,
                 summaryNotification
             )
+        }
+
+        // If Android restarted START_STICKY service after Battery Saver/Doze/process death, re-sync from Room
+        if (intent == null) {
+            val app = application as? TypecraftApplication
+            app?.applicationScope?.launch {
+                runCatching {
+                    app.notesRepository.restoreAllPinnedNotifications(allowForegroundStart = false)
+                }
+            }
         }
         return START_STICKY
     }

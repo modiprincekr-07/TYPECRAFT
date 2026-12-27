@@ -42,8 +42,16 @@ data class EditorControlSettings(
     val fall: Float = EditorControlParam.FALL.defaultValue,
     val reach: Float = EditorControlParam.REACH.defaultValue,
     val size: Float = EditorControlParam.SIZE.defaultValue,
-    val isPanelExpanded: Boolean = true
+    val isPanelExpanded: Boolean = true,
+    val isTorchLightOnDark: Boolean = true,
+    val isTorchLightOnPaper: Boolean = false
 ) {
+    fun isTorchEnabledFor(isDark: Boolean): Boolean =
+        if (isDark) isTorchLightOnDark else isTorchLightOnPaper
+
+    fun withTorchEnabledFor(isDark: Boolean, enabled: Boolean): EditorControlSettings =
+        if (isDark) copy(isTorchLightOnDark = enabled) else copy(isTorchLightOnPaper = enabled)
+
     fun valueFor(param: EditorControlParam): Float = when (param) {
         EditorControlParam.LIGHT -> light
         EditorControlParam.LOW -> low
@@ -82,6 +90,8 @@ class EditorControlsDataStore(private val context: Context) {
         val REACH = floatPreferencesKey("control_reach")
         val SIZE = floatPreferencesKey("control_size")
         val PANEL_EXPANDED = booleanPreferencesKey("control_panel_expanded")
+        val TORCH_LIGHT_DARK = booleanPreferencesKey("torch_light_dark")
+        val TORCH_LIGHT_PAPER = booleanPreferencesKey("torch_light_paper")
     }
 
     val settingsFlow: Flow<EditorControlSettings> = context.editorControlsDataStore.data
@@ -112,9 +122,18 @@ class EditorControlsDataStore(private val context: Context) {
                 size = EditorControlParam.SIZE.clamp(
                     prefs[Keys.SIZE] ?: EditorControlParam.SIZE.defaultValue
                 ),
-                isPanelExpanded = prefs[Keys.PANEL_EXPANDED] ?: true
+                isPanelExpanded = prefs[Keys.PANEL_EXPANDED] ?: true,
+                isTorchLightOnDark = prefs[Keys.TORCH_LIGHT_DARK] ?: true,
+                isTorchLightOnPaper = prefs[Keys.TORCH_LIGHT_PAPER] ?: false
             )
         }
+
+    suspend fun saveTorchLightEnabled(isDark: Boolean, enabled: Boolean) {
+        context.editorControlsDataStore.edit { prefs ->
+            val key = if (isDark) Keys.TORCH_LIGHT_DARK else Keys.TORCH_LIGHT_PAPER
+            prefs[key] = enabled
+        }
+    }
 
     suspend fun saveParameter(param: EditorControlParam, value: Float) {
         val clamped = param.clamp(value)

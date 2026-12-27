@@ -145,6 +145,7 @@ fun PhysicalPaperSheet(
     paperGravityDroopProvider: () -> Float = { 0f },
     topOverhangFractionProvider: () -> Float = { 0f },
     hasTopScrollSegmentProvider: () -> Boolean = { false },
+    scrollOffsetPxProvider: () -> Float = { 0f },
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = TypecraftTheme.colors
@@ -153,8 +154,8 @@ fun PhysicalPaperSheet(
     val bottomCornerPx = with(density) { 3.dp.toPx() }
     val deckleAmpPx = with(density) { 1.15.dp.toPx() }
     val foldSizePx = with(density) { 16.dp.toPx() }
-    val curlSagDipPx = with(density) { 18.dp.toPx() }
-    val curlSideInsetPx = with(density) { 8.dp.toPx() }
+    val curlSagDipPx = with(density) { 28.dp.toPx() }
+    val curlSideInsetPx = with(density) { 12.dp.toPx() }
 
     val foldShadowPath = remember { Path() }
     val foldFlapPath = remember { Path() }
@@ -162,10 +163,23 @@ fun PhysicalPaperSheet(
     val hasTopFoldSegment by remember(hasTopScrollSegmentProvider) {
         derivedStateOf { hasTopScrollSegmentProvider() }
     }
+    val showTopRightCornerFold by remember(scrollOffsetPxProvider, topOverhangFractionProvider) {
+        derivedStateOf {
+            scrollOffsetPxProvider() <= 1f && topOverhangFractionProvider() <= 0.08f
+        }
+    }
+    val foldVisibility by animateFloatAsState(
+        targetValue = if (showTopRightCornerFold) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "topRightFoldVisibility"
+    )
+    val effectiveFoldPx = ((foldSizePx * foldVisibility * 4f).roundToInt() / 4f)
+        .let { if (it < 2.2f) 0f else it }
+
     val targetCurlAmount by remember(topOverhangFractionProvider, hasTopScrollSegmentProvider) {
         derivedStateOf {
             val overhang = topOverhangFractionProvider().coerceIn(0f, 1f)
-            maxOf(overhang, if (hasTopFoldSegment) 0.32f else 0f)
+            maxOf(overhang, if (hasTopFoldSegment) 0.42f else 0f)
         }
     }
     val curlProgress by animateFloatAsState(
@@ -180,7 +194,7 @@ fun PhysicalPaperSheet(
         topCornerPx,
         bottomCornerPx,
         deckleAmpPx,
-        foldSizePx,
+        effectiveFoldPx,
         quantizedCurl,
         curlSagDipPx,
         curlSideInsetPx
@@ -189,7 +203,7 @@ fun PhysicalPaperSheet(
             topCornerPx = topCornerPx,
             bottomCornerPx = bottomCornerPx,
             deckleAmplitudePx = deckleAmpPx,
-            foldSizePx = foldSizePx,
+            foldSizePx = effectiveFoldPx,
             curlAmount = quantizedCurl,
             curlSagDipPx = curlSagDipPx,
             curlSideInsetPx = curlSideInsetPx
@@ -205,11 +219,11 @@ fun PhysicalPaperSheet(
                 translationX = carriageOffsetXProvider()
                 translationY = paperFeedOffsetProvider() +
                     droop * (0.34f + overhang * 0.66f) +
-                    overhang * 7.dp.toPx()
-                // Gravity-weighted forward lean & curl sway once strip exceeds ~60% viewport height
-                rotationZ = (droop * 0.042f * overhang).coerceIn(-1.2f, 1.2f)
-                rotationX = -overhang * 7.8f
-                cameraDistance = 14f * density.density
+                    overhang * 9.dp.toPx()
+                // Gravity-weighted forward curl & lean anchored at platen so bottom line stays flat
+                rotationZ = (droop * 0.045f * overhang).coerceIn(-1.2f, 1.2f)
+                rotationX = -overhang * 11.5f
+                cameraDistance = 13.5f * density.density
             }
             // Soft outer studio drop shadow & paper sheet thickness
             .drawBehind {
@@ -311,65 +325,67 @@ fun PhysicalPaperSheet(
                 val overhang = topOverhangFractionProvider().coerceIn(0f, 1f)
                 val curlDepthFactor = maxOf(curlProgress, overhang)
                 val c = curlDepthFactor.coerceIn(0f, 1f)
-                val dip = (curlSagDipPx * c).coerceIn(0f, h * 0.14f)
+                val dip = (curlSagDipPx * c).coerceIn(0f, h * 0.16f)
                 val sideInset = (curlSideInsetPx * c).coerceIn(0f, w * 0.08f)
                 val cornerDipY = dip * 0.48f
-                val curlHeight = (20.dp.toPx() + 42.dp.toPx() * curlDepthFactor).coerceAtMost(h * 0.38f)
-                val curlAlpha = (0.10f + 0.36f * curlDepthFactor).coerceIn(0f, 0.52f)
+                val curlHeight = (22.dp.toPx() + 52.dp.toPx() * curlDepthFactor).coerceAtMost(h * 0.42f)
+                val curlAlpha = (0.12f + 0.44f * curlDepthFactor).coerceIn(0f, 0.58f)
 
                 // Curved bezier roll-over shadow band following the sagging top edge
                 val rollTopRightX = (w - sideInset).coerceAtLeast(sideInset + 24f)
                 curlRollPath.reset()
                 curlRollPath.moveTo(sideInset, cornerDipY)
-                curlRollPath.quadraticTo(w * 0.5f, dip * 1.15f, rollTopRightX, cornerDipY)
+                curlRollPath.quadraticTo(w * 0.5f, dip * 1.18f, rollTopRightX, cornerDipY)
                 curlRollPath.lineTo(w, curlHeight)
-                curlRollPath.quadraticTo(w * 0.5f, curlHeight + dip * 0.55f, 0f, curlHeight)
+                curlRollPath.quadraticTo(w * 0.5f, curlHeight + dip * 0.60f, 0f, curlHeight)
                 curlRollPath.close()
 
                 drawPath(
                     path = curlRollPath,
                     brush = Brush.verticalGradient(
                         0.0f to colors.paperInkSecondary.copy(alpha = curlAlpha),
-                        0.26f to colors.paperSheetEdgeHighlight.copy(alpha = 0.16f + 0.18f * curlDepthFactor),
-                        0.58f to colors.paperInkSecondary.copy(alpha = curlAlpha * 0.42f),
+                        0.28f to colors.paperSheetEdgeHighlight.copy(alpha = 0.18f + 0.22f * curlDepthFactor),
+                        0.60f to colors.paperInkSecondary.copy(alpha = curlAlpha * 0.46f),
                         1.0f to Color.Transparent,
                         startY = cornerDipY,
-                        endY = curlHeight + dip * 0.55f
+                        endY = curlHeight + dip * 0.60f
                     )
                 )
 
-                // Folded top-right dog-ear corner flap + underside crease shadow aligned to curl dip
-                val f = foldSizePx.coerceIn(6f, minOf(w, h) * 0.12f)
-                val cornerRight = rollTopRightX
-                foldShadowPath.reset()
-                foldShadowPath.moveTo(cornerRight - f, cornerDipY)
-                foldShadowPath.lineTo(cornerRight - f - 2.dp.toPx(), cornerDipY + f + 2.5.dp.toPx())
-                foldShadowPath.lineTo(cornerRight, cornerDipY + f + 1.5.dp.toPx())
-                foldShadowPath.close()
-                drawPath(
-                    path = foldShadowPath,
-                    color = colors.paperInkSecondary.copy(alpha = 0.28f)
-                )
-
-                foldFlapPath.reset()
-                foldFlapPath.moveTo(cornerRight - f, cornerDipY)
-                foldFlapPath.lineTo(cornerRight - f, cornerDipY + f)
-                foldFlapPath.lineTo(cornerRight, cornerDipY + f)
-                foldFlapPath.close()
-                drawPath(
-                    path = foldFlapPath,
-                    brush = Brush.linearGradient(
-                        colors = listOf(colors.paperSheetEdgeHighlight, colors.paperSheetSecondary),
-                        start = Offset(cornerRight - f, cornerDipY),
-                        end = Offset(cornerRight - f, cornerDipY + f)
+                // Hide folded top-right dog-ear corner naturally once scrolled or overhanging
+                if (effectiveFoldPx > 2f) {
+                    val f = effectiveFoldPx.coerceIn(4f, minOf(w, h) * 0.12f)
+                    val cornerRight = rollTopRightX
+                    foldShadowPath.reset()
+                    foldShadowPath.moveTo(cornerRight - f, cornerDipY)
+                    foldShadowPath.lineTo(cornerRight - f - 2.dp.toPx(), cornerDipY + f + 2.5.dp.toPx())
+                    foldShadowPath.lineTo(cornerRight, cornerDipY + f + 1.5.dp.toPx())
+                    foldShadowPath.close()
+                    drawPath(
+                        path = foldShadowPath,
+                        color = colors.paperInkSecondary.copy(alpha = 0.28f * foldVisibility)
                     )
-                )
-                drawLine(
-                    color = colors.paperInkSecondary.copy(alpha = 0.24f),
-                    start = Offset(cornerRight - f, cornerDipY + f),
-                    end = Offset(cornerRight, cornerDipY + f),
-                    strokeWidth = 0.8.dp.toPx()
-                )
+
+                    foldFlapPath.reset()
+                    foldFlapPath.moveTo(cornerRight - f, cornerDipY)
+                    foldFlapPath.lineTo(cornerRight - f, cornerDipY + f)
+                    foldFlapPath.lineTo(cornerRight, cornerDipY + f)
+                    foldFlapPath.close()
+                    drawPath(
+                        path = foldFlapPath,
+                        brush = Brush.linearGradient(
+                            colors = listOf(colors.paperSheetEdgeHighlight, colors.paperSheetSecondary),
+                            start = Offset(cornerRight - f, cornerDipY),
+                            end = Offset(cornerRight - f, cornerDipY + f)
+                        )
+                    )
+                    drawLine(
+                        color = colors.paperInkSecondary.copy(alpha = 0.24f * foldVisibility),
+                        start = Offset(cornerRight - f, cornerDipY + f),
+                        end = Offset(cornerRight, cornerDipY + f),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+                }
             }
     ) {
         PaperGrainOverlay()

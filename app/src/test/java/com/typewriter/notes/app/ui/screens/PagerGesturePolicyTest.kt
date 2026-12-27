@@ -47,5 +47,21 @@ class PagerGesturePolicyTest {
                 isEditorVerticalScrolling = true
             )
         )
+        assertFalse(
+            shouldEnablePagerSwipe(
+                isSliderDragging = false,
+                isSelectionActive = false,
+                isEditorVerticalScrolling = false,
+                isImeVisible = true
+            )
+        )
+        assertFalse(
+            shouldEnablePagerSwipe(
+                isSliderDragging = false,
+                isSelectionActive = false,
+                isEditorVerticalScrolling = false,
+                isDeckTouchActive = true
+            )
+        )
     }
 }

@@ -3,6 +3,7 @@ package com.typewriter.notes.app
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import com.typewriter.notes.app.data.local.EditorControlSettings
 import com.typewriter.notes.app.data.local.StudioPreferences
 import com.typewriter.notes.app.engine.editor.CaretTracker
 import com.typewriter.notes.app.engine.editor.InlineStyleType
@@ -340,5 +341,20 @@ class TypewriterFinalFeedbackTest {
             engine.stepFrame(clock.nanos, paperW, 500f)
         }
         assertEquals(startCarriageX, engine.carriageOffsetXProvider(), 2.5f)
+    }
+
+    @Test
+    fun `torchLightDefaultsOnInDarkThemeAndOffInPaperThemeWithIndependentToggle`() {
+        val defaults = EditorControlSettings()
+        assertTrue(defaults.isTorchEnabledFor(isDark = true))
+        assertFalse(defaults.isTorchEnabledFor(isDark = false))
+
+        val toggledPaperOn = defaults.withTorchEnabledFor(isDark = false, enabled = true)
+        assertTrue(toggledPaperOn.isTorchEnabledFor(isDark = false))
+        assertTrue(toggledPaperOn.isTorchEnabledFor(isDark = true))
+
+        val toggledDarkOff = toggledPaperOn.withTorchEnabledFor(isDark = true, enabled = false)
+        assertFalse(toggledDarkOff.isTorchEnabledFor(isDark = true))
+        assertTrue(toggledDarkOff.isTorchEnabledFor(isDark = false))
     }
 }

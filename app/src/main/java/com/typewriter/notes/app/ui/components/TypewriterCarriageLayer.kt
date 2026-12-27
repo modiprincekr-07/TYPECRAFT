@@ -17,8 +17,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.typewriter.notes.app.data.local.EditorControlSettings
 import com.typewriter.notes.app.engine.physics.MechanicalPhysicsEngine
@@ -32,12 +35,54 @@ import kotlin.math.sin
 
 private const val TYPEBAR_COUNT = TypewriterStudioCoordinates.TYPEBAR_COUNT
 
+internal data class BasketGeometry(
+    val centerX: Float,
+    val pivotY: Float,
+    val anvilStrikeY: Float,
+    val basketRadius: Float,
+    val combRadius: Float,
+    val restTipRadius: Float
+)
+
+internal fun computeBasketGeometry(
+    deckWidth: Float,
+    deckHeight: Float,
+    paperWidthPx: Float,
+    recoilY: Float,
+    densityPxPerDp: Float
+): BasketGeometry {
+    val dp = densityPxPerDp
+    val paperWidth = if (paperWidthPx > 10f) paperWidthPx else deckWidth * TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION
+    val basePaperLeft = ((deckWidth - paperWidth) * 0.5f).coerceAtLeast(16f * dp)
+    val basePaperRight = (basePaperLeft + paperWidth).coerceAtMost(deckWidth - 16f * dp)
+    val baseFrameLeft = (basePaperLeft - 12f * dp).coerceAtLeast(8f * dp)
+    val baseFrameRight = (basePaperRight + 12f * dp).coerceAtLeast(baseFrameLeft + 48f).coerceAtMost(deckWidth - 8f * dp)
+
+    val platenCenterY = deckHeight * 0.145f
+    val platenRadius = (deckHeight * 0.082f).coerceIn(5.5f * dp, 8.8f * dp)
+    val scaleRailY = platenCenterY + platenRadius + 5f * dp
+    val basketCenterX = deckWidth * 0.5f
+    val basketPivotY = scaleRailY + 10f * dp + recoilY * 0.25f
+    val maxRadiusFromHeight = (deckHeight - basketPivotY - 3f * dp).coerceAtLeast(24f * dp)
+    val maxRadiusFromWidth = ((baseFrameRight - baseFrameLeft) * 0.43f).coerceAtLeast(24f * dp)
+    val basketRadius = minOf(maxRadiusFromHeight, maxRadiusFromWidth)
+    val anvilStrikeY = platenCenterY + platenRadius * 0.10f
+
+    return BasketGeometry(
+        centerX = basketCenterX,
+        pivotY = basketPivotY,
+        anvilStrikeY = anvilStrikeY,
+        basketRadius = basketRadius,
+        combRadius = basketRadius * 0.44f,
+        restTipRadius = basketRadius * 0.88f
+    )
+}
+
 /**
  * Paper Atmosphere Lighting Layer (strictly clipped inside physical paper sheet, zero standing caret):
- * - Genuinely dims/shadows unlit paper so light-vs-shadow contrast reads immediately.
- * - Renders platen throat contact shadow.
- * - Projects a crisp, narrow-apex triangular torch spotlight cone originating strictly at the
- *   center typebar strike anvil and fanning upward at an angle across the active typing area.
+ * - Respects the per-theme Light ON/OFF toggle (`isTorchEnabledFor(colors.isDark)`).
+ * - When ON, renders a wide 95°-105° cinematic spotlight cone with soft radial edge falloff
+ *   originating at the center strike anvil while softly shadowing the surrounding paper.
  */
 @Composable
 fun PaperAtmosphereLightingLayer(
@@ -51,6 +96,7 @@ fun PaperAtmosphereLightingLayer(
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val controls = controlsProvider()
+        val isTorchOn = controls.isTorchEnabledFor(colors.isDark)
         val sx = physicsEngine.spotlightXProvider()
         val sy = physicsEngine.spotlightYProvider()
         val carriageOffsetX = physicsEngine.carriageOffsetXProvider()
@@ -58,37 +104,41 @@ fun PaperAtmosphereLightingLayer(
         val strike = physicsEngine.strikerThrowProvider()
         val flash = physicsEngine.stampFlashProvider()
 
-        // Genuinely shadow unlit areas so the triangular torch beam pops with crisp contrast
-        val darknessAlpha = if (colors.isDark) {
-            (0.46f + controls.low * 0.34f).coerceIn(0.32f, 0.80f)
-        } else {
-            (0.14f + controls.low * 0.16f).coerceIn(0.10f, 0.32f)
+        if (isTorchOn) {
+            // Softly shadow surrounding paper outside the wide 95°-105° cone
+            val darknessAlpha = if (colors.isDark) {
+                (0.42f + controls.low * 0.30f).coerceIn(0.28f, 0.72f)
+            } else {
+                (0.11f + controls.low * 0.14f).coerceIn(0.08f, 0.26f)
+            }
+            drawRect(color = Color(0xFF070605).copy(alpha = darknessAlpha))
+
+            val anvilXInPaper = (size.width * 0.5f - carriageOffsetX)
+                .coerceIn(10.dp.toPx(), (size.width - 10.dp.toPx()).coerceAtLeast(10.dp.toPx()))
+
+            drawSharpTriangularTorchBeam(
+                anvilX = anvilXInPaper,
+                sx = sx,
+                sy = sy,
+                bloom = bloom,
+                strikerThrow = strike,
+                stampFlash = flash,
+                controls = controls,
+                colors = colors,
+                outerConePath = outerConePath,
+                innerConePath = innerConePath
+            )
+        } else if (colors.isDark) {
+            // Calm subtle ambient tone when torch light is switched OFF in Dark theme
+            drawRect(color = Color(0xFF0A0806).copy(alpha = 0.08f))
         }
-        drawRect(color = Color(0xFF070605).copy(alpha = darknessAlpha))
-
-        // Fixed center strike anvil mapped into the horizontally shifting paper sheet space
-        val anvilXInPaper = (size.width * 0.5f - carriageOffsetX)
-            .coerceIn(10.dp.toPx(), (size.width - 10.dp.toPx()).coerceAtLeast(10.dp.toPx()))
-
-        drawSharpTriangularTorchBeam(
-            anvilX = anvilXInPaper,
-            sx = sx,
-            sy = sy,
-            bloom = bloom,
-            strikerThrow = strike,
-            stampFlash = flash,
-            controls = controls,
-            colors = colors,
-            outerConePath = outerConePath,
-            innerConePath = innerConePath
-        )
 
         val throatShadowH = 14.dp.toPx().coerceAtMost(size.height * 0.25f)
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.Black.copy(alpha = if (colors.isDark) 0.54f else 0.20f)
+                    Color.Black.copy(alpha = if (colors.isDark) 0.50f else 0.18f)
                 ),
                 startY = (size.height - throatShadowH).coerceAtLeast(0f),
                 endY = size.height
@@ -240,7 +290,8 @@ fun TypewriterMachineDeck(
             colors = colors
         )
 
-        // 6. Center V-Shaped Chrome Typebar Guide Anvil + Individual Swinging Typebars & Strike Flash
+        // 6. Center V-Shaped Chrome Typebar Guide Anvil + localized strike glow
+        // (Full-reach swinging typebar arms render across the platen gap and behind paper text)
         drawCenterVAnvilAndActiveTypebar(
             centerX = basketCenterX,
             pivotY = basketPivotY,
@@ -250,10 +301,11 @@ fun TypewriterMachineDeck(
             peakStrikerThrow = strikerThrow,
             stampFlash = stampFlash,
             scaleFactor = machineSizeScale,
-            lightIntensity = lightIntensity,
+            lightIntensity = if (controls.isTorchEnabledFor(colors.isDark)) lightIntensity else lightIntensity * 0.35f,
             anvilLeftPath = anvilLeftPath,
             anvilRightPath = anvilRightPath,
             arcHintPath = basketArcPath,
+            drawSwingingArmsInDeck = false,
             colors = colors
         )
 
@@ -291,28 +343,22 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
     val lightFactor = (controls.light * bloom).coerceIn(0f, 1.45f)
     if (lightFactor <= 0.01f) return
 
-    val spreadScale = controls.spread.coerceIn(0.35f, 1.55f)
-    val reachScale = controls.reach.coerceIn(0.35f, 2.0f)
-    val sizeScale = controls.size.coerceIn(0.70f, 1.45f)
+    val spreadScale = controls.spread.coerceIn(0.45f, 1.55f)
+    val reachScale = controls.reach.coerceIn(0.40f, 2.0f)
+    val sizeScale = controls.size.coerceIn(0.75f, 1.45f)
     val fallPower = controls.fall.coerceIn(0.30f, 1.8f).pow(0.55f)
 
-    val bottomY = size.height + 1.dp.toPx()
-    val reachHeight = (size.height * (0.66f + reachScale * 0.30f)).coerceIn(72.dp.toPx(), size.height + 14.dp.toPx())
-    val topY = (bottomY - reachHeight).coerceAtLeast(-6.dp.toPx())
+    val bottomY = size.height + 4.dp.toPx()
+    val reachHeight = (size.height * (0.76f + reachScale * 0.28f)).coerceIn(96.dp.toPx(), size.height * 1.25f)
+    val topY = (bottomY - reachHeight).coerceAtLeast(-24.dp.toPx())
 
-    // Narrow apex strictly at center typebar strike anvil, fanning upward at an angle across active typing area
-    val apexHalfW = (3.5.dp.toPx() * sizeScale).coerceIn(2.5.dp.toPx(), 7.dp.toPx())
-    val rawLean = (sx - anvilX) * 0.45f
-    val minAngledLean = 14.dp.toPx()
-    val angledLean = if (abs(rawLean) < minAngledLean) {
-        (if (rawLean >= 0f) minAngledLean else -minAngledLean) + rawLean * 0.35f
-    } else {
-        rawLean
-    }
-    val topCenterX = (anvilX + angledLean).coerceIn(24.dp.toPx(), (size.width - 24.dp.toPx()).coerceAtLeast(24.dp.toPx()))
-    val topHalfW = (reachHeight * 0.24f * spreadScale * sizeScale).coerceIn(26.dp.toPx(), size.width * 0.42f)
+    // Wide 95°-105° cinematic spotlight cone originating at center strike anvil (tan(50°) ≈ 1.19)
+    val apexHalfW = (5.5.dp.toPx() * sizeScale).coerceIn(4.dp.toPx(), 10.dp.toPx())
+    val caretLean = ((sx - anvilX) * 0.34f).coerceIn(-size.width * 0.18f, size.width * 0.18f)
+    val topCenterX = anvilX + caretLean
+    val wideTanHalfAngle = (1.16f * (spreadScale / 0.85f)).coerceIn(0.95f, 1.55f)
+    val topHalfW = (reachHeight * wideTanHalfAngle * sizeScale).coerceIn(68.dp.toPx(), size.width * 1.70f)
 
-    // Sharp outer triangular torch cone path
     outerConePath.reset()
     outerConePath.moveTo(anvilX - apexHalfW, bottomY)
     outerConePath.lineTo(topCenterX - topHalfW, topY)
@@ -320,9 +366,9 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
     outerConePath.lineTo(anvilX + apexHalfW, bottomY)
     outerConePath.close()
 
-    // Narrower inner core triangle for crisp beam intensity falloff
-    val innerTopHalfW = topHalfW * 0.44f
-    val innerApexHalfW = apexHalfW * 0.55f
+    // Softer inner core (~52° cone) for smooth cinematic radial spread falloff
+    val innerTopHalfW = topHalfW * 0.48f
+    val innerApexHalfW = apexHalfW * 0.65f
     innerConePath.reset()
     innerConePath.moveTo(anvilX - innerApexHalfW, bottomY)
     innerConePath.lineTo(topCenterX - innerTopHalfW, topY)
@@ -330,83 +376,87 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
     innerConePath.lineTo(anvilX + innerApexHalfW, bottomY)
     innerConePath.close()
 
-    val midStop = (0.44f / fallPower).coerceIn(0.18f, 0.72f)
-    val beamStart = Offset(anvilX, bottomY)
-    val beamEnd = Offset(topCenterX, topY)
+    val midStop = (0.48f / fallPower).coerceIn(0.20f, 0.74f)
+    val radialOrigin = Offset(anvilX, bottomY - 2.dp.toPx())
+    val radialReach = (reachHeight * 1.08f).coerceAtLeast(120.dp.toPx())
 
     clipPath(outerConePath) {
-        // 1. Lift shadow inside the sharp triangle so unlit vs lit paper contrast is immediate
-        val recoveryPeak = ((if (colors.isDark) 0.78f else 0.38f) * lightFactor * (1f + stampFlash * 0.14f))
-            .coerceIn(0f, 0.92f)
-        drawRect(
-            brush = Brush.linearGradient(
+        // 1. Wide radial recovery gradient lifting darkness smoothly across the 95°-105° cone
+        val recoveryPeak = ((if (colors.isDark) 0.76f else 0.34f) * lightFactor * (1f + stampFlash * 0.12f))
+            .coerceIn(0f, 0.90f)
+        drawCircle(
+            brush = Brush.radialGradient(
                 0.0f to colors.paperSheetPrimary.copy(alpha = recoveryPeak),
-                midStop to colors.paperSheetPrimary.copy(alpha = recoveryPeak * 0.56f),
-                0.86f to colors.paperSheetSecondary.copy(alpha = recoveryPeak * 0.18f),
+                midStop to colors.paperSheetPrimary.copy(alpha = recoveryPeak * 0.62f),
+                0.86f to colors.paperSheetSecondary.copy(alpha = recoveryPeak * 0.20f),
                 1.0f to Color.Transparent,
-                start = beamStart,
-                end = beamEnd
-            )
+                center = radialOrigin,
+                radius = radialReach
+            ),
+            radius = radialReach,
+            center = radialOrigin
         )
 
-        // 2. Warm incandescent amber/ivory torch beam tint
-        val warmAlpha = ((if (colors.isDark) 0.42f else 0.16f) * lightFactor * (1f + stampFlash * 0.22f))
-            .coerceIn(0f, 0.68f)
-        drawRect(
-            brush = Brush.linearGradient(
-                0.0f to Color(0xFFFFF6DE).copy(alpha = warmAlpha),
-                midStop to colors.spotlightCore.copy(alpha = warmAlpha * 0.64f),
-                0.84f to colors.spotlightMid.copy(alpha = warmAlpha * 0.20f),
+        // 2. Warm incandescent wide torch bloom with soft radial edge falloff
+        val warmAlpha = ((if (colors.isDark) 0.38f else 0.15f) * lightFactor * (1f + stampFlash * 0.20f))
+            .coerceIn(0f, 0.64f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0.0f to Color(0xFFFFF7E2).copy(alpha = warmAlpha),
+                midStop to colors.spotlightCore.copy(alpha = warmAlpha * 0.60f),
+                0.88f to colors.spotlightMid.copy(alpha = warmAlpha * 0.18f),
                 1.0f to Color.Transparent,
-                start = beamStart,
-                end = beamEnd
-            )
+                center = radialOrigin,
+                radius = radialReach
+            ),
+            radius = radialReach,
+            center = radialOrigin
         )
 
-        // 3. Brighter inner core torch cone
-        val coreAlpha = ((if (colors.isDark) 0.34f else 0.12f) * lightFactor * (1f + stampFlash * 0.25f))
-            .coerceIn(0f, 0.55f)
+        // 3. Soft inner cone brilliance
+        val coreAlpha = ((if (colors.isDark) 0.28f else 0.10f) * lightFactor * (1f + stampFlash * 0.22f))
+            .coerceIn(0f, 0.48f)
         drawPath(
             path = innerConePath,
-            brush = Brush.linearGradient(
-                0.0f to Color(0xFFFFF9EA).copy(alpha = coreAlpha),
-                midStop to colors.spotlightCore.copy(alpha = coreAlpha * 0.50f),
+            brush = Brush.radialGradient(
+                0.0f to Color(0xFFFFFAED).copy(alpha = coreAlpha),
+                midStop to colors.spotlightCore.copy(alpha = coreAlpha * 0.48f),
                 1.0f to Color.Transparent,
-                start = beamStart,
-                end = beamEnd
+                center = radialOrigin,
+                radius = radialReach * 0.92f
             )
         )
     }
 
-    // Crisp geometric cone edge highlights so the triangular beam boundary stays razor-clean
-    val edgeHighlightBrush = Brush.linearGradient(
-        0.0f to colors.spotlightCore.copy(alpha = (0.38f * lightFactor).coerceIn(0f, 0.50f)),
-        0.65f to colors.spotlightMid.copy(alpha = (0.14f * lightFactor).coerceIn(0f, 0.22f)),
+    // Soft feathered outer edge sheen along the wide cone boundaries (no harsh box/line edges)
+    val softEdgeBrush = Brush.radialGradient(
+        0.0f to colors.spotlightCore.copy(alpha = (0.24f * lightFactor).coerceIn(0f, 0.35f)),
+        0.70f to colors.spotlightMid.copy(alpha = (0.08f * lightFactor).coerceIn(0f, 0.14f)),
         1.0f to Color.Transparent,
-        start = beamStart,
-        end = beamEnd
+        center = radialOrigin,
+        radius = radialReach
     )
     drawLine(
-        brush = edgeHighlightBrush,
+        brush = softEdgeBrush,
         start = Offset(anvilX - apexHalfW, bottomY),
         end = Offset(topCenterX - topHalfW, topY),
-        strokeWidth = 1.1.dp.toPx()
+        strokeWidth = 2.4.dp.toPx()
     )
     drawLine(
-        brush = edgeHighlightBrush,
+        brush = softEdgeBrush,
         start = Offset(anvilX + apexHalfW, bottomY),
         end = Offset(topCenterX + topHalfW, topY),
-        strokeWidth = 1.1.dp.toPx()
+        strokeWidth = 2.4.dp.toPx()
     )
 
-    // Compact hot strike point glow right at the typebar anvil throat (no wide blurry blob)
+    // Compact hot strike point glow right at the typebar anvil throat
     val stampCenter = Offset(anvilX, size.height - 2.dp.toPx())
-    val stampRadius = (13.dp.toPx() * (1f + strikerThrow * 0.28f + stampFlash * 0.36f)).coerceAtLeast(10.dp.toPx())
-    val stampAlpha = ((if (colors.isDark) 0.58f else 0.26f) * lightFactor * (1f + stampFlash * 0.42f)).coerceIn(0f, 0.85f)
+    val stampRadius = (16.dp.toPx() * (1f + strikerThrow * 0.26f + stampFlash * 0.34f)).coerceAtLeast(12.dp.toPx())
+    val stampAlpha = ((if (colors.isDark) 0.54f else 0.24f) * lightFactor * (1f + stampFlash * 0.38f)).coerceIn(0f, 0.82f)
     drawCircle(
         brush = Brush.radialGradient(
             0.0f to Color(0xFFFFFAEC).copy(alpha = stampAlpha),
-            0.42f to colors.spotlightCore.copy(alpha = stampAlpha * 0.55f),
+            0.44f to colors.spotlightCore.copy(alpha = stampAlpha * 0.52f),
             1.0f to Color.Transparent,
             center = stampCenter,
             radius = stampRadius
@@ -780,6 +830,7 @@ private fun DrawScope.drawCenterVAnvilAndActiveTypebar(
     anvilLeftPath: Path,
     anvilRightPath: Path,
     arcHintPath: Path,
+    drawSwingingArmsInDeck: Boolean = false,
     colors: TypecraftColorPalette
 ) {
     // 1. Center V-shaped chrome typebar guide anvil at platen edge
@@ -805,83 +856,56 @@ private fun DrawScope.drawCenterVAnvilAndActiveTypebar(
     drawPath(path = anvilLeftPath, color = colors.railMetalHighlight)
     drawPath(path = anvilRightPath, color = colors.railMetalHighlight)
 
-    // 2. Individual swinging brass/steel typebars lifting from their radial fulcrum slots to stamp the center V-anvil
-    val startDeg = 16f
-    val endDeg = 164f
-    val stepDeg = (endDeg - startDeg) / (TYPEBAR_COUNT - 1).toFloat()
-    val combRadius = basketRadius * 0.44f
-    val restTipR = basketRadius * 0.88f
+    // 2. Optional deck-local swinging arms fallback (when full-reach overlay is not active)
     var maxActiveThrow = peakStrikerThrow.coerceIn(0f, 1.15f)
+    if (drawSwingingArmsInDeck) {
+        val startDeg = 16f
+        val endDeg = 164f
+        val stepDeg = (endDeg - startDeg) / (TYPEBAR_COUNT - 1).toFloat()
+        val combRadius = basketRadius * 0.44f
+        val restTipR = basketRadius * 0.88f
+        for (barIdx in 0 until TYPEBAR_COUNT) {
+            val rawThrow = throwProvider(barIdx)
+            if (rawThrow <= 0.03f) continue
+            val clampedThrow = rawThrow.coerceIn(0f, 1.15f)
+            if (clampedThrow > maxActiveThrow) maxActiveThrow = clampedThrow
 
-    for (barIdx in 0 until TYPEBAR_COUNT) {
-        val rawThrow = throwProvider(barIdx)
-        if (rawThrow <= 0.03f) continue
-        val clampedThrow = rawThrow.coerceIn(0f, 1.15f)
-        if (clampedThrow > maxActiveThrow) maxActiveThrow = clampedThrow
-
-        val restDeg = startDeg + barIdx * stepDeg
-        val restRad = restDeg * (PI.toFloat() / 180f)
-        val cosR = cos(restRad)
-        val sinR = sin(restRad)
-        val restTipX = centerX + cosR * restTipR
-        val restTipY = pivotY + sinR * restTipR
-
-        // True fulcrum pivot on the brass comb ring for this specific radial arm
-        val fulcrumX = centerX + cosR * combRadius
-        val fulcrumY = pivotY + sinR * combRadius
-
-        // Parabolic upward whip arc toward the center strike anvil
-        val arcLift = sin(clampedThrow.coerceIn(0f, 1f) * PI.toFloat()) * 7.dp.toPx()
-        val currentTipX = restTipX + (centerX - restTipX) * clampedThrow
-        val currentTipY = restTipY + (anvilStrikeY - restTipY) * clampedThrow - arcLift
-
-        // Shadow cast across basket behind lifted typebar
-        drawLine(
-            color = Color.Black.copy(alpha = 0.56f * clampedThrow.coerceAtMost(1f)),
-            start = Offset(fulcrumX + 2.dp.toPx(), fulcrumY + 2.dp.toPx()),
-            end = Offset(currentTipX + 2.2.dp.toPx(), currentTipY + 2.8.dp.toPx()),
-            strokeWidth = 3.0.dp.toPx() * scaleFactor,
-            cap = StrokeCap.Round
-        )
-
-        // Brushed forged steel/brass arm swinging up from its fulcrum slot
-        drawLine(
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFF9C7D53), colors.railMetalHighlight, Color(0xFFF0E6D4)),
-                start = Offset(fulcrumX, fulcrumY),
-                end = Offset(currentTipX, currentTipY)
-            ),
-            start = Offset(fulcrumX, fulcrumY),
-            end = Offset(currentTipX, currentTipY),
-            strokeWidth = (2.2.dp.toPx() + clampedThrow * 1.1.dp.toPx()) * scaleFactor,
-            cap = StrokeCap.Round
-        )
-
-        // Type-slug brass hammer head stamping onto paper at center V-anvil
-        val headW = (4.6.dp.toPx() + clampedThrow * 1.6.dp.toPx()) * scaleFactor
-        val headH = 3.2.dp.toPx() * scaleFactor
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color(0xFFF2D49E), Color(0xFFB88F5A), Color(0xFF4F3E28)),
-                startY = currentTipY - headH * 0.5f,
-                endY = currentTipY + headH * 0.5f
-            ),
-            topLeft = Offset(currentTipX - headW * 0.5f, currentTipY - headH * 0.5f),
-            size = Size(headW, headH),
-            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-        )
+            val restDeg = startDeg + barIdx * stepDeg
+            val restRad = restDeg * (PI.toFloat() / 180f)
+            val cosR = cos(restRad)
+            val sinR = sin(restRad)
+            val restTipX = centerX + cosR * restTipR
+            val restTipY = pivotY + sinR * restTipR
+            val fulcrumX = centerX + cosR * combRadius
+            val fulcrumY = pivotY + sinR * combRadius
+            val arcLift = sin(clampedThrow.coerceIn(0f, 1f) * PI.toFloat()) * 7.dp.toPx()
+            val currentTipX = restTipX + (centerX - restTipX) * clampedThrow
+            val currentTipY = restTipY + (anvilStrikeY - restTipY) * clampedThrow - arcLift
+            drawStrikingTypebarArm(
+                fulcrum = Offset(fulcrumX, fulcrumY),
+                tip = Offset(currentTipX, currentTipY),
+                clampedThrow = clampedThrow,
+                scaleFactor = scaleFactor,
+                colors = colors
+            )
+        }
+    } else {
+        for (barIdx in 0 until TYPEBAR_COUNT) {
+            val t = throwProvider(barIdx)
+            if (t > maxActiveThrow) maxActiveThrow = t.coerceIn(0f, 1.15f)
+        }
     }
 
-    // 3. Focused warm incandescent strike glow right where active typebar meets paper platen
-    val baseGlow = (0.28f * lightIntensity).coerceIn(0f, 0.35f)
-    val strikeGlow = maxOf(baseGlow, maxOf(maxActiveThrow * 0.78f, stampFlash) * lightIntensity.coerceIn(0.45f, 1.35f))
+    // 3. Focused warm incandescent strike glow at center V-anvil
+    val baseGlow = (0.24f * lightIntensity).coerceIn(0f, 0.32f)
+    val strikeGlow = maxOf(baseGlow, maxOf(maxActiveThrow * 0.72f, stampFlash) * lightIntensity.coerceIn(0.45f, 1.35f))
     if (strikeGlow > 0.03f) {
         val strikeCenter = Offset(centerX, anvilStrikeY)
-        val glowRadius = (15.dp.toPx() + strikeGlow * 13.dp.toPx()) * scaleFactor
+        val glowRadius = (15.dp.toPx() + strikeGlow * 12.dp.toPx()) * scaleFactor
         drawCircle(
             brush = Brush.radialGradient(
-                0.0f to Color(0xFFFFF8E6).copy(alpha = (strikeGlow * 0.90f).coerceIn(0f, 0.95f)),
-                0.35f to colors.spotlightCore.copy(alpha = (strikeGlow * 0.58f).coerceIn(0f, 0.72f)),
+                0.0f to Color(0xFFFFF8E6).copy(alpha = (strikeGlow * 0.86f).coerceIn(0f, 0.92f)),
+                0.35f to colors.spotlightCore.copy(alpha = (strikeGlow * 0.54f).coerceIn(0f, 0.68f)),
                 1.0f to Color.Transparent,
                 center = strikeCenter,
                 radius = glowRadius
@@ -889,16 +913,233 @@ private fun DrawScope.drawCenterVAnvilAndActiveTypebar(
             radius = glowRadius,
             center = strikeCenter
         )
-        if (stampFlash > 0.04f) {
-            drawCircle(
-                color = colors.paperInkPrimary.copy(alpha = (stampFlash * 0.52f).coerceIn(0f, 0.55f)),
-                radius = 1.9.dp.toPx() * scaleFactor,
-                center = strikeCenter
-            )
-        }
     }
 
     arcHintPath.reset()
+}
+
+private fun DrawScope.drawStrikingTypebarArm(
+    fulcrum: Offset,
+    tip: Offset,
+    clampedThrow: Float,
+    scaleFactor: Float,
+    colors: TypecraftColorPalette
+) {
+    // Shadow cast behind lifted typebar
+    drawLine(
+        color = Color.Black.copy(alpha = 0.44f * clampedThrow.coerceAtMost(1f)),
+        start = Offset(fulcrum.x + 2.dp.toPx(), fulcrum.y + 2.dp.toPx()),
+        end = Offset(tip.x + 2.dp.toPx(), tip.y + 2.5.dp.toPx()),
+        strokeWidth = 2.8.dp.toPx() * scaleFactor,
+        cap = StrokeCap.Round
+    )
+
+    // Brushed forged steel/brass arm swinging up from its fulcrum slot
+    drawLine(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFF9C7D53), colors.railMetalHighlight, Color(0xFFF0E6D4)),
+            start = fulcrum,
+            end = tip
+        ),
+        start = fulcrum,
+        end = tip,
+        strokeWidth = (2.0.dp.toPx() + clampedThrow * 0.8.dp.toPx()) * scaleFactor,
+        cap = StrokeCap.Round
+    )
+
+    // Brass/steel type-slug hammer head contacting the exact strike point
+    val headW = (4.4.dp.toPx() + clampedThrow * 1.4.dp.toPx()) * scaleFactor
+    val headH = 3.0.dp.toPx() * scaleFactor
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFFF2D49E), Color(0xFFB88F5A), Color(0xFF4F3E28)),
+            startY = tip.y - headH * 0.5f,
+            endY = tip.y + headH * 0.5f
+        ),
+        topLeft = Offset(tip.x - headW * 0.5f, tip.y - headH * 0.5f),
+        size = Size(headW, headH),
+        cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+    )
+}
+
+/**
+ * Paper-interior striker layer drawn strictly AFTER lighting and BEFORE editable text (`EditorialTextField`)
+ * so the striking typebar shaft and brass head reach the exact real caret coordinate behind the ink,
+ * never obscuring any typed characters.
+ */
+@Composable
+fun PaperCaretStrikerLayer(
+    physicsEngine: MechanicalPhysicsEngine,
+    controlsProvider: () -> EditorControlSettings,
+    paperCoordsProvider: () -> LayoutCoordinates?,
+    deckCoordsProvider: () -> LayoutCoordinates?,
+    deckSizeProvider: () -> IntSize,
+    modifier: Modifier = Modifier
+) {
+    val colors = TypecraftTheme.colors
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val paperCoords = paperCoordsProvider() ?: return@Canvas
+        val deckCoords = deckCoordsProvider() ?: return@Canvas
+        val deckSize = deckSizeProvider()
+        if (!paperCoords.isAttached || !deckCoords.isAttached || deckSize.width <= 8 || deckSize.height <= 8) {
+            return@Canvas
+        }
+
+        val controls = controlsProvider()
+        val scaleFactor = (physicsEngine.recoilScaleProvider() * controls.size).coerceIn(0.68f, 1.45f)
+        val geom = computeBasketGeometry(
+            deckWidth = deckSize.width.toFloat(),
+            deckHeight = deckSize.height.toFloat(),
+            paperWidthPx = size.width,
+            recoilY = physicsEngine.recoilOffsetYProvider(),
+            densityPxPerDp = density
+        )
+
+        val caretTargetX = physicsEngine.caretVisualXProvider()
+        val caretTargetY = (physicsEngine.caretVisualYProvider() - physicsEngine.caretVisualHeightProvider() * 0.30f)
+            .coerceIn(6f, (size.height - 6f).coerceAtLeast(6f))
+
+        val startDeg = 16f
+        val endDeg = 164f
+        val stepDeg = (endDeg - startDeg) / (TYPEBAR_COUNT - 1).toFloat()
+
+        for (barIdx in 0 until TYPEBAR_COUNT) {
+            val rawThrow = physicsEngine.typebarThrowAt(barIdx)
+            if (rawThrow <= 0.04f) continue
+            val clampedThrow = rawThrow.coerceIn(0f, 1.15f)
+
+            val restDeg = startDeg + barIdx * stepDeg
+            val restRad = restDeg * (PI.toFloat() / 180f)
+            val cosR = cos(restRad)
+            val sinR = sin(restRad)
+
+            val fulcrumInDeck = Offset(geom.centerX + cosR * geom.combRadius, geom.pivotY + sinR * geom.combRadius)
+            val restTipInDeck = Offset(geom.centerX + cosR * geom.restTipRadius, geom.pivotY + sinR * geom.restTipRadius)
+
+            val fulcrumInPaper = paperCoords.localPositionOf(deckCoords, fulcrumInDeck)
+            val restTipInPaper = paperCoords.localPositionOf(deckCoords, restTipInDeck)
+
+            val arcLift = sin(clampedThrow.coerceIn(0f, 1f) * PI.toFloat()) * 8.dp.toPx()
+            val curTipX = restTipInPaper.x + (caretTargetX - restTipInPaper.x) * clampedThrow
+            val curTipY = restTipInPaper.y + (caretTargetY - restTipInPaper.y) * clampedThrow - arcLift
+
+            // Only draw paper-interior segment once the swinging tip crosses near or onto the paper sheet
+            if (curTipY <= size.height + 6.dp.toPx()) {
+                drawStrikingTypebarArm(
+                    fulcrum = fulcrumInPaper,
+                    tip = Offset(curTipX, curTipY),
+                    clampedThrow = clampedThrow,
+                    scaleFactor = scaleFactor,
+                    colors = colors
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Non-clipped overlay spanning across the platen gap and machine deck up to the paper's lower edge
+ * (strictly below `paperBottomInStage`) so the striking arm bridges the platen seamlessly without
+ * ever covering typed text on the paper, plus a subtle insertion-edge strike impression flash at the caret.
+ */
+@Composable
+fun PlatenGapTypebarOverlay(
+    physicsEngine: MechanicalPhysicsEngine,
+    controlsProvider: () -> EditorControlSettings,
+    stageCoordsProvider: () -> LayoutCoordinates?,
+    paperCoordsProvider: () -> LayoutCoordinates?,
+    deckCoordsProvider: () -> LayoutCoordinates?,
+    deckSizeProvider: () -> IntSize,
+    modifier: Modifier = Modifier
+) {
+    val colors = TypecraftTheme.colors
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val stageCoords = stageCoordsProvider() ?: return@Canvas
+        val paperCoords = paperCoordsProvider() ?: return@Canvas
+        val deckCoords = deckCoordsProvider() ?: return@Canvas
+        val deckSize = deckSizeProvider()
+        if (!stageCoords.isAttached || !paperCoords.isAttached || !deckCoords.isAttached ||
+            deckSize.width <= 8 || deckSize.height <= 8
+        ) {
+            return@Canvas
+        }
+
+        val controls = controlsProvider()
+        val scaleFactor = (physicsEngine.recoilScaleProvider() * controls.size).coerceIn(0.68f, 1.45f)
+        val paperSize = paperCoords.size
+        val geom = computeBasketGeometry(
+            deckWidth = deckSize.width.toFloat(),
+            deckHeight = deckSize.height.toFloat(),
+            paperWidthPx = paperSize.width.toFloat(),
+            recoilY = physicsEngine.recoilOffsetYProvider(),
+            densityPxPerDp = density
+        )
+
+        val caretInPaper = Offset(
+            physicsEngine.caretVisualXProvider(),
+            (physicsEngine.caretVisualYProvider() - physicsEngine.caretVisualHeightProvider() * 0.30f)
+                .coerceIn(6f, (paperSize.height - 6f).coerceAtLeast(6f))
+        )
+        val caretInStage = stageCoords.localPositionOf(paperCoords, caretInPaper)
+        val paperBottomInStage = stageCoords.localPositionOf(
+            paperCoords,
+            Offset(paperSize.width * 0.5f, paperSize.height.toFloat())
+        ).y
+
+        val startDeg = 16f
+        val endDeg = 164f
+        val stepDeg = (endDeg - startDeg) / (TYPEBAR_COUNT - 1).toFloat()
+
+        // Clip strictly below the paper bottom edge so the shaft bridges the platen gap cleanly
+        // without drawing over the paper's text layer.
+        clipRect(top = paperBottomInStage.coerceIn(0f, size.height)) {
+            for (barIdx in 0 until TYPEBAR_COUNT) {
+                val rawThrow = physicsEngine.typebarThrowAt(barIdx)
+                if (rawThrow <= 0.03f) continue
+                val clampedThrow = rawThrow.coerceIn(0f, 1.15f)
+
+                val restDeg = startDeg + barIdx * stepDeg
+                val restRad = restDeg * (PI.toFloat() / 180f)
+                val cosR = cos(restRad)
+                val sinR = sin(restRad)
+
+                val fulcrumInDeck = Offset(geom.centerX + cosR * geom.combRadius, geom.pivotY + sinR * geom.combRadius)
+                val restTipInDeck = Offset(geom.centerX + cosR * geom.restTipRadius, geom.pivotY + sinR * geom.restTipRadius)
+
+                val fulcrumInStage = stageCoords.localPositionOf(deckCoords, fulcrumInDeck)
+                val restTipInStage = stageCoords.localPositionOf(deckCoords, restTipInDeck)
+
+                val arcLift = sin(clampedThrow.coerceIn(0f, 1f) * PI.toFloat()) * 8.dp.toPx()
+                val curTipX = restTipInStage.x + (caretInStage.x - restTipInStage.x) * clampedThrow
+                val curTipY = restTipInStage.y + (caretInStage.y - restTipInStage.y) * clampedThrow - arcLift
+
+                drawStrikingTypebarArm(
+                    fulcrum = fulcrumInStage,
+                    tip = Offset(curTipX, curTipY),
+                    clampedThrow = clampedThrow,
+                    scaleFactor = scaleFactor,
+                    colors = colors
+                )
+            }
+        }
+
+        // Crisp insertion-edge strike flash strictly at the caret point on impact
+        val flash = physicsEngine.stampFlashProvider()
+        if (flash > 0.06f) {
+            val flashRadius = (8.dp.toPx() + flash * 6.dp.toPx()) * scaleFactor
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.0f to Color(0xFFFFFAEB).copy(alpha = (flash * 0.65f).coerceIn(0f, 0.72f)),
+                    0.45f to colors.spotlightCore.copy(alpha = (flash * 0.34f).coerceIn(0f, 0.42f)),
+                    1.0f to Color.Transparent,
+                    center = caretInStage,
+                    radius = flashRadius
+                ),
+                radius = flashRadius,
+                center = caretInStage
+            )
+        }
+    }
 }
 
 private fun DrawScope.drawToothedPlatenGearAt(

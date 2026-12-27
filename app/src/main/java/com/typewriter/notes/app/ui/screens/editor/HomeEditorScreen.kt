@@ -31,6 +31,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -65,6 +69,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -95,7 +101,9 @@ import com.typewriter.notes.app.engine.editor.UndoRedoManager
 import com.typewriter.notes.app.engine.physics.MechanicalTuningParams
 import com.typewriter.notes.app.engine.physics.rememberMechanicalPhysicsEngine
 import com.typewriter.notes.app.ui.components.PaperAtmosphereLightingLayer
+import com.typewriter.notes.app.ui.components.PaperCaretStrikerLayer
 import com.typewriter.notes.app.ui.components.PhysicalPaperSheet
+import com.typewriter.notes.app.ui.components.PlatenGapTypebarOverlay
 import com.typewriter.notes.app.ui.components.StudioControlsBottomSheet
 import com.typewriter.notes.app.ui.components.TypewriterMachineDeck
 import com.typewriter.notes.app.ui.components.TypewriterStudioCoordinates
@@ -147,6 +155,7 @@ fun HomeEditorScreen(
     onSelectionActiveChange: (Boolean) -> Unit = {},
     onVerticalScrollActiveChange: (Boolean) -> Unit = {},
     onToolbarScrollActiveChange: (Boolean) -> Unit = {},
+    onDeckTouchActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
@@ -429,7 +438,10 @@ fun HomeEditorScreen(
     var subtitleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var bodyLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
+    var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var paperCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var deckCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var deckSize by remember { mutableStateOf(IntSize.Zero) }
     var paperContentHeightPx by remember { mutableIntStateOf(0) }
     var titleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var subtitleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -627,6 +639,8 @@ fun HomeEditorScreen(
         )
         val minLineY = with(density) { 18.dp.toPx() }
         val maxLineY = (paperSize.height - with(density) { 18.dp.toPx() }).coerceAtLeast(minLineY)
+        val caretBottomVisibleY = (caretBottomPosInPaper.y - actualScrollDelta)
+            .coerceIn(minLineY, paperSize.height.toFloat().coerceAtLeast(minLineY))
         val targetLineY = ((caretBottomPosInPaper.y - actualScrollDelta) - rect.height * 0.45f)
             .coerceIn(minLineY, maxLineY)
 
@@ -635,6 +649,12 @@ fun HomeEditorScreen(
             targetY = targetLineY,
             isLineWrapOrReturn = wrappedOrReturned,
             paperWidthPx = paperSize.width.toFloat()
+        )
+        physicsEngine.updateVisualCaret(
+            targetX = targetX,
+            targetY = caretBottomVisibleY,
+            lineHeightPx = rect.height,
+            instant = isImeOrLayoutResize
         )
 
         if (abs(rawScrollDelta) > 2f && targetScroll != scrollState.value) {
@@ -663,12 +683,20 @@ fun HomeEditorScreen(
         )
         val minLineY = with(density) { 18.dp.toPx() }
         val maxLineY = (paperSize.height - with(density) { 18.dp.toPx() }).coerceAtLeast(minLineY)
+        val caretBottomVisibleY = caretBottomPosInPaper.y
+            .coerceIn(minLineY, paperSize.height.toFloat().coerceAtLeast(minLineY))
         val targetLineY = (caretBottomPosInPaper.y - rect.height * 0.45f).coerceIn(minLineY, maxLineY)
         physicsEngine.updateCaretTarget(
             targetX = targetX,
             targetY = targetLineY,
             isLineWrapOrReturn = false,
             paperWidthPx = paperSize.width.toFloat()
+        )
+        physicsEngine.updateVisualCaret(
+            targetX = targetX,
+            targetY = caretBottomVisibleY,
+            lineHeightPx = rect.height,
+            instant = true
         )
     }
 
@@ -847,63 +875,147 @@ fun HomeEditorScreen(
                     }
                 }
 
-                BasicText(
-                    text = "$wordCount W · $charCount C",
-                    style = typography.numericValue.copy(color = colors.inkSecondary)
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val isTorchOn = localSettings.isTorchEnabledFor(colors.isDark)
+                    val torchInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (isTorchOn) colors.controlSelectedSurface else colors.controlSurface)
+                            .clickable(
+                                interactionSource = torchInteraction,
+                                indication = null,
+                                role = Role.Switch,
+                                onClick = {
+                                    val next = !isTorchOn
+                                    localSettings = localSettings.withTorchEnabledFor(colors.isDark, next)
+                                    scope.launch {
+                                        controlsDataStore.saveTorchLightEnabled(colors.isDark, next)
+                                    }
+                                }
+                            )
+                            .semantics {
+                                contentDescription = if (isTorchOn) "Turn torch light off" else "Turn torch light on"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isTorchOn) Icons.Rounded.Lightbulb else Icons.Outlined.Lightbulb,
+                            contentDescription = null,
+                            tint = if (isTorchOn) colors.capsuleAccent else colors.inkMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+
+                    BasicText(
+                        text = "$wordCount W · $charCount C",
+                        style = typography.numericValue.copy(color = colors.inkSecondary)
+                    )
+                }
             }
 
-            // Upper Stage (Layers 1, 2, 3, 8-upper): Compact bottom-up emerging receipt paper out of platen roller
-            BoxWithConstraints(
+            // Combined Paper Stage + Machine Deck container so full-reach typebar arms bridge the platen cleanly
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clipToBounds()
-                    .padding(top = 4.dp),
-                contentAlignment = Alignment.BottomCenter
+                    .onGloballyPositioned { stageCoords = it }
             ) {
-                val maxStageHeightDp = maxHeight.coerceAtLeast(136.dp)
-                val paperMaxCapDp = (maxStageHeightDp - 12.dp).coerceAtLeast(124.dp)
-                val minEmergingHeightDp = 148.dp.coerceAtMost(paperMaxCapDp)
-                val contentHeightDp = with(density) { paperContentHeightPx.toDp() }
-                val desiredPaperHeightDp = if (paperContentHeightPx > 0) {
-                    (contentHeightDp + 14.dp).coerceIn(minEmergingHeightDp, paperMaxCapDp)
-                } else {
-                    minEmergingHeightDp
-                }
-                val animatedPaperHeightDp by animateDpAsState(
-                    targetValue = desiredPaperHeightDp,
-                    animationSpec = spring(
-                        dampingRatio = 0.90f,
-                        stiffness = 340f
-                    ),
-                    label = "emergingPaperHeight"
-                )
-                val maxStageHeightPx = with(density) { maxStageHeightDp.toPx() }.coerceAtLeast(1f)
-                val heightRatio = (paperSize.height.toFloat() / maxStageHeightPx).coerceIn(0f, 1f)
-                val scrollBoost = (scrollState.value.toFloat() / 120f).coerceIn(0f, 0.35f)
-                val overhangFraction = (((heightRatio + scrollBoost) - 0.58f) / 0.32f).coerceIn(0f, 1f)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Upper Stage (Layers 1, 2, 3, 8-upper): Compact bottom-up emerging receipt paper out of platen roller
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .padding(top = 4.dp),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        val maxStageHeightDp = maxHeight.coerceAtLeast(136.dp)
+                        val paperMaxCapDp = (maxStageHeightDp - 12.dp).coerceAtLeast(124.dp)
+                        val minEmergingHeightDp = 148.dp.coerceAtMost(paperMaxCapDp)
+                        val contentHeightDp = with(density) { paperContentHeightPx.toDp() }
+                        val desiredPaperHeightDp = if (paperContentHeightPx > 0) {
+                            (contentHeightDp + 14.dp).coerceIn(minEmergingHeightDp, paperMaxCapDp)
+                        } else {
+                            minEmergingHeightDp
+                        }
+                        val animatedPaperHeightDp by animateDpAsState(
+                            targetValue = desiredPaperHeightDp,
+                            animationSpec = spring(
+                                dampingRatio = 0.90f,
+                                stiffness = 340f
+                            ),
+                            label = "emergingPaperHeight"
+                        )
+                        val maxStageHeightPx = with(density) { maxStageHeightDp.toPx() }.coerceAtLeast(1f)
+                        val heightRatio = (paperSize.height.toFloat() / maxStageHeightPx).coerceIn(0f, 1f)
+                        val scrollBoost = (scrollState.value.toFloat() / 120f).coerceIn(0f, 0.35f)
+                        val overhangFraction = (((heightRatio + scrollBoost) - 0.58f) / 0.32f).coerceIn(0f, 1f)
 
-                PhysicalPaperSheet(
-                    carriageOffsetXProvider = physicsEngine.carriageOffsetXProvider,
-                    paperFeedOffsetProvider = physicsEngine.paperFeedOffsetYProvider,
-                    paperGravityDroopProvider = physicsEngine.paperGravityDroopProvider,
-                    topOverhangFractionProvider = { overhangFraction },
-                    hasTopScrollSegmentProvider = {
-                        scrollState.value > 8 || overhangFraction > 0.15f || bodyDoc.text.count { it == '\n' } >= 2
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth(TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION)
-                        .widthIn(max = 396.dp)
-                        .height(animatedPaperHeightDp)
-                        .onSizeChanged { paperSize = it }
-                        .onGloballyPositioned { paperCoords = it }
-                ) {
-                    // Layers 1 / 3 / 8a (Strictly clipped to paper, drawn behind editable text — zero occlusion)
-                    PaperAtmosphereLightingLayer(
-                        physicsEngine = physicsEngine,
-                        controlsProvider = { localSettings }
-                    )
+                        val latestAnyFocused by rememberUpdatedState(titleFocused || subtitleFocused || bodyFocused)
+                        val paperTapFocusModifier = Modifier.pointerInput(viewConfiguration) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial
+                                )
+                                val downPos = down.position
+                                val downTime = down.uptimeMillis
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        val movedDist = (change.position - downPos).getDistance()
+                                        val elapsed = change.uptimeMillis - downTime
+                                        if (movedDist < viewConfiguration.touchSlop && elapsed < 360L) {
+                                            // Ensure tapping empty/lower paper area cleanly brings up IME without leaking
+                                            if (!latestAnyFocused) {
+                                                bodyFocusRequester.requestFocus()
+                                            }
+                                            keyboardController?.show()
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                        }
+
+                        PhysicalPaperSheet(
+                            carriageOffsetXProvider = physicsEngine.carriageOffsetXProvider,
+                            paperFeedOffsetProvider = physicsEngine.paperFeedOffsetYProvider,
+                            paperGravityDroopProvider = physicsEngine.paperGravityDroopProvider,
+                            topOverhangFractionProvider = { overhangFraction },
+                            hasTopScrollSegmentProvider = {
+                                scrollState.value > 8 || overhangFraction > 0.15f || bodyDoc.text.count { it == '\n' } >= 2
+                            },
+                            scrollOffsetPxProvider = { scrollState.value.toFloat() },
+                            modifier = Modifier
+                                .fillMaxWidth(TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION)
+                                .widthIn(max = 396.dp)
+                                .height(animatedPaperHeightDp)
+                                .onSizeChanged { paperSize = it }
+                                .onGloballyPositioned { paperCoords = it }
+                                .then(paperTapFocusModifier)
+                        ) {
+                            // Layers 1 / 3 / 8a (Strictly clipped to paper, drawn behind striker & editable text)
+                            PaperAtmosphereLightingLayer(
+                                physicsEngine = physicsEngine,
+                                controlsProvider = { localSettings }
+                            )
+
+                            // Paper-interior full-reach typebar striker drawn strictly BEHIND text ink
+                            PaperCaretStrikerLayer(
+                                physicsEngine = physicsEngine,
+                                controlsProvider = { localSettings },
+                                paperCoordsProvider = { paperCoords },
+                                deckCoordsProvider = { deckCoords },
+                                deckSizeProvider = { deckSize }
+                            )
 
                     val selectionColors = remember(colors.caretColor, colors.inkSelectionBackground) {
                         TextSelectionColors(
@@ -1047,18 +1159,47 @@ fun HomeEditorScreen(
                             }
                         }
                     }
-                }
-            }
+                        }
+                    }
 
-            // Lower Dedicated Stage (Layers 6, Platen, 7, 4, 5, 8b): Miniature Typewriter Deck directly above toolbar / IME
-            TypewriterMachineDeck(
-                physicsEngine = physicsEngine,
-                controlsProvider = { localSettings },
-                paperWidthPxProvider = { paperSize.width.toFloat() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(machineDeckHeight)
-            )
+                    // Lower Dedicated Stage (Layers 6, Platen, 7, 4, 5, 8b): Miniature Typewriter Deck directly above toolbar / IME
+                    val deckTouchIsolationModifier = Modifier.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            onDeckTouchActiveChange(true)
+                            try {
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                onDeckTouchActiveChange(false)
+                            }
+                        }
+                    }
+
+                    TypewriterMachineDeck(
+                        physicsEngine = physicsEngine,
+                        controlsProvider = { localSettings },
+                        paperWidthPxProvider = { paperSize.width.toFloat() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(machineDeckHeight)
+                            .onSizeChanged { deckSize = it }
+                            .onGloballyPositioned { deckCoords = it }
+                            .then(deckTouchIsolationModifier)
+                    )
+                }
+
+                // Non-clipped striker overlay spanning platen gap & machine deck right up to paper bottom edge
+                PlatenGapTypebarOverlay(
+                    physicsEngine = physicsEngine,
+                    controlsProvider = { localSettings },
+                    stageCoordsProvider = { stageCoords },
+                    paperCoordsProvider = { paperCoords },
+                    deckCoordsProvider = { deckCoords },
+                    deckSizeProvider = { deckSize }
+                )
+            }
 
             val bodyOffset = bodyValue.selection.end
             val currentHeading = RichTextController.headingAtOffset(bodyDoc, bodyOffset)
