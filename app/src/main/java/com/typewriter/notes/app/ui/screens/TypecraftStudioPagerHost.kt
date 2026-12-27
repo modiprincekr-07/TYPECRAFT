@@ -1,8 +1,13 @@
 package com.typewriter.notes.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -43,10 +48,14 @@ import com.typewriter.notes.app.ui.components.TypecraftPage
 import com.typewriter.notes.app.ui.components.VintagePageIndicatorBar
 import com.typewriter.notes.app.ui.screens.editor.HomeEditorScreen
 import com.typewriter.notes.app.ui.screens.library.LibraryScreen
+import com.typewriter.notes.app.ui.screens.settings.AboutScreen
 import com.typewriter.notes.app.ui.screens.settings.SettingsScreen
+import com.typewriter.notes.app.ui.screens.settings.VintageUpdateDialog
 import com.typewriter.notes.app.ui.screens.vault.PinnedVaultScreen
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
+import com.typewriter.notes.app.update.GitHubReleaseInfo
+import com.typewriter.notes.app.update.UpdateStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -91,6 +100,10 @@ fun TypecraftStudioPagerHost(
     persistScope: CoroutineScope,
     themeMode: TypecraftThemeMode,
     deepLinkCommand: DeepLinkCommand? = null,
+    updateStatus: UpdateStatus = UpdateStatus.Idle,
+    launchUpdateRelease: GitHubReleaseInfo? = null,
+    onCheckForUpdates: () -> Unit = {},
+    onDismissLaunchUpdateDialog: () -> Unit = {},
     onSelectTheme: (TypecraftThemeMode) -> Unit,
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
@@ -108,6 +121,7 @@ fun TypecraftStudioPagerHost(
     var activeNoteId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editorFocusRequestToken by remember { mutableLongStateOf(0L) }
     var editorFocusTargetNoteId by remember { mutableStateOf<Long?>(null) }
+    var showAboutScreen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(notesRepository) {
         if (activeNoteId == null) {
@@ -121,6 +135,7 @@ fun TypecraftStudioPagerHost(
         val cmd = deepLinkCommand ?: return@LaunchedEffect
         val existing = notesRepository.getNoteWithRelations(cmd.noteId)?.note ?: return@LaunchedEffect
         if (existing.isTrashed) return@LaunchedEffect
+        showAboutScreen = false
         notesRepository.setActiveNoteId(cmd.noteId)
         activeNoteId = cmd.noteId
         if (cmd.focusEditor) {
@@ -156,7 +171,11 @@ fun TypecraftStudioPagerHost(
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
-    BackHandler(enabled = pagerState.currentPage != TypecraftPage.TYPE.index) {
+    BackHandler(enabled = showAboutScreen) {
+        showAboutScreen = false
+    }
+
+    BackHandler(enabled = !showAboutScreen && pagerState.currentPage != TypecraftPage.TYPE.index) {
         scope.launch {
             pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
         }
@@ -294,12 +313,33 @@ fun TypecraftStudioPagerHost(
                                 settingsRepository = settingsRepository,
                                 notesRepository = notesRepository,
                                 activeNoteId = activeNoteId,
-                                studioPreferences = studioPreferences
+                                studioPreferences = studioPreferences,
+                                updateStatus = updateStatus,
+                                onOpenAbout = { showAboutScreen = true }
                             )
                         }
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = showAboutScreen,
+            enter = slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut()
+        ) {
+            AboutScreen(
+                updateStatus = updateStatus,
+                onCheckForUpdates = onCheckForUpdates,
+                onBack = { showAboutScreen = false }
+            )
+        }
+
+        if (launchUpdateRelease != null && !showAboutScreen) {
+            VintageUpdateDialog(
+                release = launchUpdateRelease,
+                onDismiss = onDismissLaunchUpdateDialog
+            )
         }
     }
 }

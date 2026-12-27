@@ -19,6 +19,7 @@ import com.typewriter.notes.app.ui.screens.DeepLinkCommand
 import com.typewriter.notes.app.ui.screens.TypecraftStudioPagerHost
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.buildTypecraftTypography
+import com.typewriter.notes.app.update.UpdateStatus
 
 class MainActivity : ComponentActivity() {
 
@@ -40,9 +41,13 @@ class MainActivity : ComponentActivity() {
         val soundEngine = app.soundEngine
         val applicationScope = app.applicationScope
 
+        app.checkForUpdatesOnLaunch()
+
         setContent {
             val themeMode by themeManager.themeMode.collectAsStateWithLifecycle()
             val isInitialized by themeManager.isInitialized.collectAsStateWithLifecycle()
+            val updateStatus by app.updateStatus.collectAsStateWithLifecycle()
+            val launchUpdateDismissed by app.launchUpdateDismissed.collectAsStateWithLifecycle()
             val studioPreferences by settingsRepository.studioPreferences.collectAsStateWithLifecycle(
                 initialValue = StudioPreferences()
             )
@@ -73,6 +78,12 @@ class MainActivity : ComponentActivity() {
                         persistScope = applicationScope,
                         themeMode = themeMode,
                         deepLinkCommand = activeDeepLinkCommand,
+                        updateStatus = updateStatus,
+                        launchUpdateRelease = (updateStatus as? UpdateStatus.Available)
+                            ?.takeIf { !launchUpdateDismissed }
+                            ?.release,
+                        onCheckForUpdates = app::checkForUpdatesManually,
+                        onDismissLaunchUpdateDialog = app::dismissLaunchUpdateDialog,
                         onSelectTheme = themeManager::setTheme,
                         onToggleTheme = themeManager::toggleTheme
                     )

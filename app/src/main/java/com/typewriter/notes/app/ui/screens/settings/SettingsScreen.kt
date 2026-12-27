@@ -58,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.typewriter.notes.app.BuildConfig
 import com.typewriter.notes.app.data.local.EditorControlParam
 import com.typewriter.notes.app.data.local.EditorControlSettings
 import com.typewriter.notes.app.data.local.PhysicsFeelPreset
@@ -70,6 +71,8 @@ import com.typewriter.notes.app.notifications.PinnedNoteNotificationManager
 import com.typewriter.notes.app.ui.components.MechanicalParameterSlider
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
+import com.typewriter.notes.app.update.UpdateChecker
+import com.typewriter.notes.app.update.UpdateStatus
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -90,6 +93,8 @@ fun SettingsScreen(
     notesRepository: NotesRepository? = null,
     activeNoteId: Long? = null,
     studioPreferences: StudioPreferences = StudioPreferences(),
+    updateStatus: UpdateStatus = UpdateStatus.Idle,
+    onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
@@ -533,6 +538,22 @@ fun SettingsScreen(
             )
         }
 
+        // 9. ABOUT
+        val availableUpdate = (updateStatus as? UpdateStatus.Available)?.release
+        IosSettingsSection(title = "ABOUT") {
+            IosNavigationRow(
+                title = "About",
+                subtitle = "Typewriter Notes · ${UpdateChecker.DEVELOPER_NAME}",
+                statusText = if (availableUpdate != null) {
+                    "Update v${availableUpdate.normalizedVersion}"
+                } else {
+                    "v${BuildConfig.VERSION_NAME}"
+                },
+                statusColor = if (availableUpdate != null) colors.capsuleAccent else colors.inkSecondary,
+                onClick = onOpenAbout
+            )
+        }
+
         Spacer(modifier = Modifier.height(6.dp))
 
         BasicText(
@@ -544,7 +565,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun IosSettingsSection(
+internal fun IosSettingsSection(
     title: String,
     content: @Composable () -> Unit
 ) {
@@ -569,7 +590,7 @@ private fun IosSettingsSection(
 }
 
 @Composable
-private fun IosInsetDivider() {
+internal fun IosInsetDivider() {
     val colors = TypecraftTheme.colors
     Box(
         modifier = Modifier
@@ -702,7 +723,7 @@ private fun IosToggleRow(
 }
 
 @Composable
-private fun IosNavigationRow(
+internal fun IosNavigationRow(
     title: String,
     subtitle: String,
     enabled: Boolean = true,

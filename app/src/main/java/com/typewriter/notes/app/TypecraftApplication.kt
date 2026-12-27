@@ -21,9 +21,16 @@ import com.typewriter.notes.app.engine.audio.TypewriterSoundEngine
 import com.typewriter.notes.app.notifications.PinnedNoteNotificationManager
 import com.typewriter.notes.app.notifications.PinnedNoteWatchdogWorker
 import com.typewriter.notes.app.ui.theme.ThemeManager
+import com.typewriter.notes.app.update.UpdateCheckResult
+import com.typewriter.notes.app.update.UpdateChecker
+import com.typewriter.notes.app.update.UpdateStatus
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class TypecraftApplication : Application() {
@@ -104,6 +111,51 @@ class TypecraftApplication : Application() {
             studioSettingsDataStore = studioSettingsDataStore,
             editorControlsDataStore = editorControlsDataStore
         )
+    }
+
+    private val hasCheckedLaunchUpdate = AtomicBoolean(false)
+    private val _updateStatus = MutableStateFlow<UpdateStatus>(UpdateStatus.Idle)
+    val updateStatus: StateFlow<UpdateStatus> = _updateStatus.asStateFlow()
+
+    private val _launchUpdateDismissed = MutableStateFlow(false)
+    val launchUpdateDismissed: StateFlow<Boolean> = _launchUpdateDismissed.asStateFlow()
+
+    /**
+     * Silently checks GitHub Releases once per app launch on [Dispatchers.IO].
+     * Network/offline errors are ignored so users are never interrupted.
+     */
+    fun checkForUpdatesOnLaunch() {
+        if (!hasCheckedLaunchUpdate.compareAndSet(false, true)) return
+        applicationScope.launch(Dispatchers.IO) {
+            when (val result = UpdateChecker.checkForUpdates()) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateStatus.value = UpdateStatus.Available(result.release)
+                }
+                is UpdateCheckResult.UpToDate,
+                is UpdateCheckResult.Failed -> {
+                    // Silent background check: ignore errors and avoid surfacing noise.
+                }
+            }
+        }
+    }
+
+    fun checkForUpdatesManually() {
+        if (_updateStatus.value is UpdateStatus.Checking) return
+        _updateStatus.value = UpdateStatus.Checking
+        applicationScope.launch {
+            _updateStatus.value = when (val result = UpdateChecker.checkForUpdates()) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _launchUpdateDismissed.value = false
+                    UpdateStatus.Available(result.release)
+                }
+                is UpdateCheckResult.UpToDate -> UpdateStatus.UpToDate(result.currentVersion)
+                is UpdateCheckResult.Failed -> UpdateStatus.Error(result.message)
+            }
+        }
+    }
+
+    fun dismissLaunchUpdateDialog() {
+        _launchUpdateDismissed.value = true
     }
 
     private val powerSaveReceiver = object : BroadcastReceiver() {

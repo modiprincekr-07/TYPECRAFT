@@ -90,7 +90,7 @@ object BackupSerializer {
     }
 
     fun deserialize(rawJson: String): BackupPayload {
-        val root = JsonReader(rawJson.trim()).parseObject()
+        val root = parseJsonObject(rawJson)
         val version = (root["version"] as? Number)?.toInt() ?: 1
         val exportedAt = (root["exportedAt"] as? Number)?.toLong() ?: 0L
 
@@ -156,6 +156,9 @@ object BackupSerializer {
             crossRefs = crossRefs
         )
     }
+
+    internal fun parseJsonObject(rawJson: String): Map<String, Any?> =
+        JsonReader(rawJson.trim()).parseObject()
 
     private fun appendJsonString(sb: StringBuilder, value: String) {
         sb.append('"')
@@ -288,6 +291,12 @@ object BackupSerializer {
             if (pos < src.length && src[pos] == '.') {
                 isDouble = true
                 pos++
+                while (pos < src.length && src[pos].isDigit()) pos++
+            }
+            if (pos < src.length && (src[pos] == 'e' || src[pos] == 'E')) {
+                isDouble = true
+                pos++
+                if (pos < src.length && (src[pos] == '+' || src[pos] == '-')) pos++
                 while (pos < src.length && src[pos].isDigit()) pos++
             }
             val token = src.substring(start, pos)
