@@ -25,7 +25,17 @@
 - **In-App Update Checker:** Automatically checks GitHub Releases and notifies you whenever a new version is available.
 
 ## Download
-Grab the latest APK directly from the [Releases page](https://github.com/modiprincekr-07/TYPECRAFT/releases/latest).
+
+<p align="left">
+  <a href="https://github.com/modiprincekr-07/TYPECRAFT/releases/latest">
+    <img src="https://img.shields.io/github/v/release/modiprincekr-07/TYPECRAFT?label=GitHub%20Releases&color=d97706&logo=github" alt="Download from GitHub Releases" height="32" />
+  </a>
+  &nbsp;
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.typewriter.notes.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fmodiprincekr-07%2FTYPECRAFT%22%2C%22author%22%3A%22modiprincekr-07%22%2C%22name%22%3A%22Typewriter%20Notes%22%7D">
+    <img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="32" />
+  </a>
+</p>
+
 
 ## Developer
 Built by **Prince Kumar Modi** (`@modiprincekr`).
