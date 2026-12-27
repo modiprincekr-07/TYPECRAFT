@@ -23,12 +23,13 @@
 - **Sticky Vertical Checklist Notifications:** Pin checklists straight to the notification shade with one-tap broadcast toggles (no app launch) and reboot/Battery Saver persistence via `WorkManager`.
 - **Privacy-First & Offline:** Local Room database storage with zero cloud tracking.
 - **In-App Update Checker:** Automatically checks GitHub Releases and notifies you whenever a new version is available.
+
 ## Preview
 
 <p align="center">
-  <a href="https://github.com/modiprincekr-07/typewriter-Notes/blob/main/screenshots/demo_dark.mp4"><strong>▶ Watch Dark Theme Demo</strong></a>
-  &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="https://github.com/modiprincekr-07/typewriter-Notes/blob/main/screenshots/demo_paper.mp4"><strong>▶ Watch Vintage Paper Demo</strong></a>
+  <img src="screenshots/demo_dark.gif" width="32%" alt="Dark Theme Demo" />
+  &nbsp;&nbsp;
+  <img src="screenshots/demo_paper.gif" width="32%" alt="Vintage Paper Demo" />
 </p>
 
 ## Screenshots
