@@ -26,18 +26,32 @@
 ## Preview
 
 <p align="center">
-  <video src="https://github.com/modiprincekr-07/typewriter-Notes/raw/main/screenshots/demo_dark.mp4" width="32%" controls muted></video>
-  <video src="https://github.com/modiprincekr-07/typewriter-Notes/raw/main/screenshots/demo_paper.mp4" width="32%" controls muted></video>
+  <a href="https://github.com/modiprincekr-07/typewriter-Notes/blob/main/screenshots/demo_dark.mp4"><strong>▶ Watch Dark Theme Demo</strong></a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="https://github.com/modiprincekr-07/typewriter-Notes/blob/main/screenshots/demo_paper.mp4"><strong>▶ Watch Vintage Paper Demo</strong></a>
 </p>
 
 ## Screenshots
 
 <p align="center">
   <img src="screenshots/Screenshot_20261227-134523_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-134528_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-134536_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-134540_Typewriter%20Notes.png" width="23%" />
+</p>
+<p align="center">
+  <img src="screenshots/Screenshot_20261227-134554_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-134613_Typewriter%20Notes.png" width="23%" />
   <img src="screenshots/Screenshot_20261227-150513_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-150515_Typewriter%20Notes.png" width="23%" />
+</p>
+<p align="center">
+  <img src="screenshots/Screenshot_20261227-150518_Typewriter%20Notes.png" width="23%" />
+  <img src="screenshots/Screenshot_20261227-150528_Typewriter%20Notes.png" width="23%" />
   <img src="screenshots/Screenshot_20261227-150643_Typewriter%20Notes.png" width="23%" />
   <img src="screenshots/Screenshot_20261227-162100_Typewriter%20Notes.png" width="23%" />
 </p>
+
 
 ## Download
 
