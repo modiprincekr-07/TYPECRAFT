@@ -298,6 +298,7 @@ fun TypecraftStudioPagerHost(
                             TypecraftPage.ARCHIVE.index -> LibraryScreen(
                                 notesRepository = notesRepository,
                                 activeNoteId = activeNoteId,
+                                studioPreferences = studioPreferences,
                                 onOpenNote = { noteId ->
                                     scope.launch {
                                         notesRepository.setActiveNoteId(noteId)

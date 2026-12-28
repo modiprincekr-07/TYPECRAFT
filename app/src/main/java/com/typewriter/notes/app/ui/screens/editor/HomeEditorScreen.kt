@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -102,6 +103,7 @@ import com.typewriter.notes.app.engine.editor.UndoRedoManager
 import com.typewriter.notes.app.engine.physics.MechanicalTuningParams
 import com.typewriter.notes.app.engine.physics.rememberMechanicalPhysicsEngine
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.story.StoryCardConfig
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.components.PaperAtmosphereLightingLayer
 import com.typewriter.notes.app.ui.components.PaperCaretStrikerLayer
@@ -111,6 +113,7 @@ import com.typewriter.notes.app.ui.components.StudioControlsBottomSheet
 import com.typewriter.notes.app.ui.components.TypewriterMachineDeck
 import com.typewriter.notes.app.ui.components.TypewriterStudioCoordinates
 import com.typewriter.notes.app.ui.components.VintageFormattingToolbar
+import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
 import kotlin.math.abs
@@ -192,6 +195,7 @@ fun HomeEditorScreen(
     )
     var localSettings by remember { mutableStateOf(persistedSettings) }
     var isStudioSheetVisible by rememberSaveable { mutableStateOf(false) }
+    var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
 
     LaunchedEffect(persistedSettings) {
         localSettings = persistedSettings
@@ -909,6 +913,45 @@ fun HomeEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val cardInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.controlSurface)
+                            .clickable(
+                                interactionSource = cardInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    val quote = StoryCardConfig.resolveQuoteSelection(
+                                        fullBodyText = bodyDoc.text,
+                                        selectionStart = bodyValue.selection.start,
+                                        selectionEnd = bodyValue.selection.end
+                                    )
+                                    storyCardConfig = StoryCardConfig(
+                                        paperStyleId = studioPreferences.paperStyleId,
+                                        fontPresetId = studioPreferences.fontPresetId,
+                                        inkColorId = studioPreferences.inkColorId,
+                                        title = titleValue.text,
+                                        quoteText = quote,
+                                        subtitle = subtitleValue.text,
+                                        dateStampEpochMs = observedActiveNote?.note?.updatedAt
+                                            ?: System.currentTimeMillis()
+                                    )
+                                }
+                            )
+                            .semantics { contentDescription = "Create Story Card" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Style,
+                            contentDescription = null,
+                            tint = colors.onControlSurface,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+
                     val isTorchOn = localSettings.isTorchEnabledFor(colors.isDark)
                     val torchInteraction = remember { MutableInteractionSource() }
                     Box(
@@ -1350,6 +1393,13 @@ fun HomeEditorScreen(
         },
         onDismiss = { isStudioSheetVisible = false }
     )
+
+    storyCardConfig?.let { activeCardConfig ->
+        StoryCardSheet(
+            initialConfig = activeCardConfig,
+            onDismiss = { storyCardConfig = null }
+        )
+    }
 }
 
 @Composable

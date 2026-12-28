@@ -61,11 +61,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.typewriter.notes.app.data.local.NoteWithRelations
+import com.typewriter.notes.app.data.local.StudioPreferences
 import com.typewriter.notes.app.data.repository.LibraryQueryEngine
 import com.typewriter.notes.app.data.repository.LibraryQueryState
 import com.typewriter.notes.app.data.repository.LibraryQuickFilter
 import com.typewriter.notes.app.data.repository.LibrarySortOrder
 import com.typewriter.notes.app.data.repository.NotesRepository
+import com.typewriter.notes.app.studio.story.StoryCardConfig
+import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -80,6 +83,7 @@ import kotlinx.coroutines.launch
 fun LibraryScreen(
     notesRepository: NotesRepository? = null,
     activeNoteId: Long? = null,
+    studioPreferences: StudioPreferences = StudioPreferences(),
     onOpenNote: (Long) -> Unit = {},
     onCreateNewNote: () -> Unit = {},
     onHorizontalChildScrollChange: (Boolean) -> Unit = {},
@@ -102,6 +106,7 @@ fun LibraryScreen(
     var deleteConfirmTarget by remember { mutableStateOf<NoteWithRelations?>(null) }
     var showCategoryManager by remember { mutableStateOf(false) }
     var showLabelManager by remember { mutableStateOf(false) }
+    var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
 
     val quickFilterScroll = rememberScrollState()
     val categoryScroll = rememberScrollState()
@@ -473,6 +478,18 @@ fun LibraryScreen(
                 }
                 context.startActivity(Intent.createChooser(sendIntent, "Share Note"))
             },
+            onCreateStoryCard = {
+                val note = actionTargetItem.note
+                storyCardConfig = StoryCardConfig(
+                    paperStyleId = studioPreferences.paperStyleId,
+                    fontPresetId = studioPreferences.fontPresetId,
+                    inkColorId = studioPreferences.inkColorId,
+                    title = note.title,
+                    quoteText = note.contentPlain.trim(),
+                    subtitle = note.subtitle,
+                    dateStampEpochMs = note.updatedAt
+                )
+            },
             onToggleArchive = {
                 scope.launch {
                     notesRepository.setArchived(
@@ -542,6 +559,13 @@ fun LibraryScreen(
                 }
                 scope.launch { notesRepository.deleteLabel(id) }
             }
+        )
+    }
+
+    storyCardConfig?.let { activeCardConfig ->
+        StoryCardSheet(
+            initialConfig = activeCardConfig,
+            onDismiss = { storyCardConfig = null }
         )
     }
 }

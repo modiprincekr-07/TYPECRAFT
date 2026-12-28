@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
@@ -98,6 +99,7 @@ internal fun VintageNoteActionsDialog(
     onToggleLabel: (Long) -> Unit,
     onDuplicate: () -> Unit,
     onShare: () -> Unit,
+    onCreateStoryCard: () -> Unit = {},
     onToggleArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
     onRestore: () -> Unit,
@@ -173,6 +175,15 @@ internal fun VintageNoteActionsDialog(
                     label = "Share Plain Text",
                     onClick = {
                         onShare()
+                        onDismiss()
+                    }
+                )
+                ActionRowItem(
+                    icon = Icons.Rounded.Style,
+                    label = "Create Story Card",
+                    accent = true,
+                    onClick = {
+                        onCreateStoryCard()
                         onDismiss()
                     }
                 )
