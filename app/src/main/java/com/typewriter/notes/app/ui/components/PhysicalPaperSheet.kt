@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -266,57 +267,22 @@ fun PhysicalPaperSheet(
             )
             .drawWithCache {
                 val w = size.width
-                val h = size.height
-
-                val leftEdgeSheen = Brush.horizontalGradient(
-                    colors = listOf(resolvedStyle.edgeHighlight, Color.Transparent),
-                    startX = 0f,
-                    endX = 5.dp.toPx().coerceAtMost(w * 0.08f)
-                )
-                val rightEdgeShadow = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, resolvedStyle.edgeShadow.copy(alpha = if (colors.isDark) 0.30f else 0.14f)),
-                    startX = (w - 7.dp.toPx()).coerceAtLeast(0f),
-                    endX = w
-                )
-                val edgeAgeVignette = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.Transparent,
-                        resolvedStyle.edgeShadow.copy(alpha = if (colors.isDark) 0.40f else 0.15f)
-                    ),
-                    center = Offset(w * 0.5f, h * 0.55f),
-                    radius = maxOf(w, h) * 0.78f
-                )
                 val topThicknessLine = Path().apply {
                     moveTo(topCornerPx, 0.8f)
                     lineTo((w - foldSizePx).coerceAtLeast(topCornerPx), 0.8f)
                 }
-                val ruledStepPx = resolvedStyle.ruledLineSpacingDp.dp.toPx().coerceAtLeast(16f)
-                val ruledInsetPx = 18.dp.toPx().coerceAtMost(w * 0.14f)
-                val ruledLinesPath = Path().apply {
-                    if (resolvedStyle.ruledLinesEnabled) {
-                        var ly = 28.dp.toPx()
-                        val endLimit = (h - 14.dp.toPx()).coerceAtLeast(ly)
-                        while (ly < endLimit) {
-                            moveTo(ruledInsetPx, ly)
-                            lineTo((w - ruledInsetPx).coerceAtLeast(ruledInsetPx), ly)
-                            ly += ruledStepPx
-                        }
-                    }
-                }
-                val ruledColor = resolvedStyle.ruledLineColor
 
                 onDrawBehind {
-                    drawRect(brush = leftEdgeSheen)
-                    drawRect(brush = rightEdgeShadow)
-                    drawRect(brush = edgeAgeVignette)
-                    if (resolvedStyle.ruledLinesEnabled) {
-                        drawPath(
-                            path = ruledLinesPath,
-                            color = ruledColor,
-                            style = Stroke(width = 0.65.dp.toPx())
-                        )
-                    }
+                    PaperSurfaceRenderer.drawPaperEdgeShading(
+                        drawScope = this,
+                        style = resolvedStyle,
+                        isDarkContext = colors.isDark
+                    )
+                    PaperSurfaceRenderer.drawPaperPattern(
+                        drawScope = this,
+                        style = resolvedStyle,
+                        showRuledLines = resolvedStyle.ruledLinesEnabled
+                    )
                     drawPath(
                         path = topThicknessLine,
                         color = resolvedStyle.edgeHighlight,

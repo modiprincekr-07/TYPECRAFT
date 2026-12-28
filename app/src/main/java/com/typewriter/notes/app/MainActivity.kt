@@ -15,10 +15,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.typewriter.notes.app.data.local.StudioPreferences
 import com.typewriter.notes.app.notifications.NotificationActions
 import com.typewriter.notes.app.notifications.PinnedNoteDeepLink
+import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.screens.DeepLinkCommand
 import com.typewriter.notes.app.ui.screens.TypecraftStudioPagerHost
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
-import com.typewriter.notes.app.ui.theme.buildTypecraftTypography
 import com.typewriter.notes.app.update.UpdateStatus
 
 class MainActivity : ComponentActivity() {
@@ -51,10 +51,17 @@ class MainActivity : ComponentActivity() {
             val studioPreferences by settingsRepository.studioPreferences.collectAsStateWithLifecycle(
                 initialValue = StudioPreferences()
             )
-            val typography = remember(studioPreferences.fontVariant, studioPreferences.fontScale) {
-                buildTypecraftTypography(
-                    variant = studioPreferences.fontVariant,
-                    fontScale = studioPreferences.fontScale
+            val typography = remember(
+                studioPreferences.fontPresetId,
+                studioPreferences.fontSizeSp,
+                studioPreferences.letterSpacingSp,
+                studioPreferences.lineHeightMultiplier
+            ) {
+                VintageTypographyCatalog.buildStudioTypography(
+                    fontSpec = VintageTypographyCatalog.fontSpecById(studioPreferences.fontPresetId),
+                    fontSizeSp = studioPreferences.fontSizeSp,
+                    letterSpacingSp = studioPreferences.letterSpacingSp,
+                    lineHeightMultiplier = studioPreferences.lineHeightMultiplier
                 )
             }
 

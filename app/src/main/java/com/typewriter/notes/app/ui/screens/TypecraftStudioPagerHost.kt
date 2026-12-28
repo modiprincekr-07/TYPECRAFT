@@ -326,7 +326,10 @@ fun TypecraftStudioPagerHost(
                                 activeNoteId = activeNoteId,
                                 studioPreferences = studioPreferences,
                                 updateStatus = updateStatus,
-                                onOpenAbout = { showAboutScreen = true }
+                                onOpenAbout = { showAboutScreen = true },
+                                onHorizontalChildScrollChange = { active ->
+                                    isLibraryChildScrolling = active
+                                }
                             )
                         }
                     }

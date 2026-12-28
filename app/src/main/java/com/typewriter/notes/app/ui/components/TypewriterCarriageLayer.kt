@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.typewriter.notes.app.data.local.EditorControlSettings
 import com.typewriter.notes.app.engine.physics.MechanicalPhysicsEngine
+import com.typewriter.notes.app.studio.paper.PaperStyle
+import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.ui.theme.TypecraftColorPalette
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import kotlin.math.PI
@@ -88,9 +90,11 @@ internal fun computeBasketGeometry(
 fun PaperAtmosphereLightingLayer(
     physicsEngine: MechanicalPhysicsEngine,
     controlsProvider: () -> EditorControlSettings,
+    paperStyle: PaperStyle? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
+    val resolvedPaper = paperStyle ?: PaperStyleRegistry.defaultForPalette(colors)
     val outerConePath = remember { Path() }
     val innerConePath = remember { Path() }
 
@@ -105,9 +109,9 @@ fun PaperAtmosphereLightingLayer(
         val flash = physicsEngine.stampFlashProvider()
 
         if (isTorchOn) {
-            // Softly shadow surrounding paper outside the wide 95°-105° cone
+            // Focus dark-mode shadow outside the platen/typing spotlight cone so upper paper stays moody
             val darknessAlpha = if (colors.isDark) {
-                (0.42f + controls.low * 0.30f).coerceIn(0.28f, 0.72f)
+                (0.46f + controls.low * 0.28f).coerceIn(0.32f, 0.74f)
             } else {
                 (0.11f + controls.low * 0.14f).coerceIn(0.08f, 0.26f)
             }
@@ -125,6 +129,8 @@ fun PaperAtmosphereLightingLayer(
                 stampFlash = flash,
                 controls = controls,
                 colors = colors,
+                paperPrimary = resolvedPaper.paperPrimary,
+                paperSecondary = resolvedPaper.paperSecondary,
                 outerConePath = outerConePath,
                 innerConePath = innerConePath
             )
@@ -337,6 +343,8 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
     stampFlash: Float,
     controls: EditorControlSettings,
     colors: TypecraftColorPalette,
+    paperPrimary: Color,
+    paperSecondary: Color,
     outerConePath: Path,
     innerConePath: Path
 ) {
@@ -349,15 +357,23 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
     val fallPower = controls.fall.coerceIn(0.30f, 1.8f).pow(0.55f)
 
     val bottomY = size.height + 4.dp.toPx()
-    val reachHeight = (size.height * (0.76f + reachScale * 0.28f)).coerceIn(96.dp.toPx(), size.height * 1.25f)
+    val reachHeight = if (colors.isDark) {
+        (size.height * (0.64f + reachScale * 0.24f)).coerceIn(88.dp.toPx(), size.height * 1.06f)
+    } else {
+        (size.height * (0.76f + reachScale * 0.28f)).coerceIn(96.dp.toPx(), size.height * 1.25f)
+    }
     val topY = (bottomY - reachHeight).coerceAtLeast(-24.dp.toPx())
 
-    // Wide 95°-105° cinematic spotlight cone originating at center strike anvil (tan(50°) ≈ 1.19)
+    // Focused spotlight cone originating at center strike anvil, leaning gently toward active typing caret
     val apexHalfW = (5.5.dp.toPx() * sizeScale).coerceIn(4.dp.toPx(), 10.dp.toPx())
     val caretLean = ((sx - anvilX) * 0.34f).coerceIn(-size.width * 0.18f, size.width * 0.18f)
     val topCenterX = anvilX + caretLean
-    val wideTanHalfAngle = (1.16f * (spreadScale / 0.85f)).coerceIn(0.95f, 1.55f)
-    val topHalfW = (reachHeight * wideTanHalfAngle * sizeScale).coerceIn(68.dp.toPx(), size.width * 1.70f)
+    val wideTanHalfAngle = if (colors.isDark) {
+        (0.94f * (spreadScale / 0.85f)).coerceIn(0.74f, 1.32f)
+    } else {
+        (1.16f * (spreadScale / 0.85f)).coerceIn(0.95f, 1.55f)
+    }
+    val topHalfW = (reachHeight * wideTanHalfAngle * sizeScale).coerceIn(64.dp.toPx(), size.width * 1.55f)
 
     outerConePath.reset()
     outerConePath.moveTo(anvilX - apexHalfW, bottomY)
@@ -366,8 +382,8 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
     outerConePath.lineTo(anvilX + apexHalfW, bottomY)
     outerConePath.close()
 
-    // Softer inner core (~52° cone) for smooth cinematic radial spread falloff
-    val innerTopHalfW = topHalfW * 0.48f
+    // Softer inner core for smooth cinematic radial spread falloff around active line & platen
+    val innerTopHalfW = topHalfW * 0.46f
     val innerApexHalfW = apexHalfW * 0.65f
     innerConePath.reset()
     innerConePath.moveTo(anvilX - innerApexHalfW, bottomY)
@@ -376,19 +392,23 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
     innerConePath.lineTo(anvilX + innerApexHalfW, bottomY)
     innerConePath.close()
 
-    val midStop = (0.48f / fallPower).coerceIn(0.20f, 0.74f)
+    val midStop = (0.44f / fallPower).coerceIn(0.18f, 0.72f)
     val radialOrigin = Offset(anvilX, bottomY - 2.dp.toPx())
-    val radialReach = (reachHeight * 1.08f).coerceAtLeast(120.dp.toPx())
+    val radialReach = if (colors.isDark) {
+        (reachHeight * 0.94f).coerceAtLeast(108.dp.toPx())
+    } else {
+        (reachHeight * 1.08f).coerceAtLeast(120.dp.toPx())
+    }
 
     clipPath(outerConePath) {
-        // 1. Wide radial recovery gradient lifting darkness smoothly across the 95°-105° cone
-        val recoveryPeak = ((if (colors.isDark) 0.76f else 0.34f) * lightFactor * (1f + stampFlash * 0.12f))
-            .coerceIn(0f, 0.90f)
+        // 1. Wide radial recovery gradient lifting darkness smoothly around platen & typing area
+        val recoveryPeak = ((if (colors.isDark) 0.78f else 0.34f) * lightFactor * (1f + stampFlash * 0.12f))
+            .coerceIn(0f, 0.92f)
         drawCircle(
             brush = Brush.radialGradient(
-                0.0f to colors.paperSheetPrimary.copy(alpha = recoveryPeak),
-                midStop to colors.paperSheetPrimary.copy(alpha = recoveryPeak * 0.62f),
-                0.86f to colors.paperSheetSecondary.copy(alpha = recoveryPeak * 0.20f),
+                0.0f to paperPrimary.copy(alpha = recoveryPeak),
+                midStop to paperPrimary.copy(alpha = recoveryPeak * 0.56f),
+                0.84f to paperSecondary.copy(alpha = recoveryPeak * 0.16f),
                 1.0f to Color.Transparent,
                 center = radialOrigin,
                 radius = radialReach
@@ -397,14 +417,34 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
             center = radialOrigin
         )
 
+        // Secondary focused typing-line recovery halo in Dark mode so the active line reads effortlessly
+        if (colors.isDark) {
+            val activeLineFocusY = sy.coerceIn(size.height * 0.28f, (bottomY - 16.dp.toPx()).coerceAtLeast(size.height * 0.28f))
+            val activeLineFocusX = (anvilX + caretLean * 0.72f).coerceIn(18.dp.toPx(), (size.width - 18.dp.toPx()).coerceAtLeast(18.dp.toPx()))
+            val typingPoolRadius = (96.dp.toPx() * sizeScale * spreadScale.coerceIn(0.65f, 1.35f))
+                .coerceIn(68.dp.toPx(), size.width * 0.92f)
+            val poolCenter = Offset(activeLineFocusX, activeLineFocusY)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.0f to paperPrimary.copy(alpha = (0.44f * lightFactor).coerceIn(0f, 0.55f)),
+                    0.55f to paperSecondary.copy(alpha = (0.18f * lightFactor).coerceIn(0f, 0.24f)),
+                    1.0f to Color.Transparent,
+                    center = poolCenter,
+                    radius = typingPoolRadius
+                ),
+                radius = typingPoolRadius,
+                center = poolCenter
+            )
+        }
+
         // 2. Warm incandescent wide torch bloom with soft radial edge falloff
-        val warmAlpha = ((if (colors.isDark) 0.38f else 0.15f) * lightFactor * (1f + stampFlash * 0.20f))
-            .coerceIn(0f, 0.64f)
+        val warmAlpha = ((if (colors.isDark) 0.34f else 0.15f) * lightFactor * (1f + stampFlash * 0.20f))
+            .coerceIn(0f, 0.60f)
         drawCircle(
             brush = Brush.radialGradient(
                 0.0f to Color(0xFFFFF7E2).copy(alpha = warmAlpha),
-                midStop to colors.spotlightCore.copy(alpha = warmAlpha * 0.60f),
-                0.88f to colors.spotlightMid.copy(alpha = warmAlpha * 0.18f),
+                midStop to colors.spotlightCore.copy(alpha = warmAlpha * 0.58f),
+                0.88f to colors.spotlightMid.copy(alpha = warmAlpha * 0.16f),
                 1.0f to Color.Transparent,
                 center = radialOrigin,
                 radius = radialReach
@@ -414,16 +454,16 @@ private fun DrawScope.drawSharpTriangularTorchBeam(
         )
 
         // 3. Soft inner cone brilliance
-        val coreAlpha = ((if (colors.isDark) 0.28f else 0.10f) * lightFactor * (1f + stampFlash * 0.22f))
-            .coerceIn(0f, 0.48f)
+        val coreAlpha = ((if (colors.isDark) 0.26f else 0.10f) * lightFactor * (1f + stampFlash * 0.22f))
+            .coerceIn(0f, 0.46f)
         drawPath(
             path = innerConePath,
             brush = Brush.radialGradient(
                 0.0f to Color(0xFFFFFAED).copy(alpha = coreAlpha),
-                midStop to colors.spotlightCore.copy(alpha = coreAlpha * 0.48f),
+                midStop to colors.spotlightCore.copy(alpha = coreAlpha * 0.45f),
                 1.0f to Color.Transparent,
                 center = radialOrigin,
-                radius = radialReach * 0.92f
+                radius = radialReach * 0.90f
             )
         )
     }

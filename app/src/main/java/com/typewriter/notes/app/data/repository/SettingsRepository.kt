@@ -33,6 +33,24 @@ class SettingsRepository(
     suspend fun setFontScale(scale: Float) =
         studioSettingsDataStore.setFontScale(scale)
 
+    suspend fun setPaperStyleId(styleId: String?) =
+        studioSettingsDataStore.setPaperStyleId(styleId)
+
+    suspend fun setFontPresetId(presetId: String) =
+        studioSettingsDataStore.setFontPresetId(presetId)
+
+    suspend fun setInkColorId(inkId: String?) =
+        studioSettingsDataStore.setInkColorId(inkId)
+
+    suspend fun setFontSizeSp(sizeSp: Float) =
+        studioSettingsDataStore.setFontSizeSp(sizeSp)
+
+    suspend fun setLetterSpacingSp(spacingSp: Float) =
+        studioSettingsDataStore.setLetterSpacingSp(spacingSp)
+
+    suspend fun setLineHeightMultiplier(multiplier: Float) =
+        studioSettingsDataStore.setLineHeightMultiplier(multiplier)
+
     suspend fun setDefaultCategoryId(categoryId: Long?) =
         studioSettingsDataStore.setDefaultCategoryId(categoryId)
 

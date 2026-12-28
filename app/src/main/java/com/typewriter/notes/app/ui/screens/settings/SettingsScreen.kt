@@ -11,8 +11,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -63,26 +68,34 @@ import com.typewriter.notes.app.data.local.EditorControlParam
 import com.typewriter.notes.app.data.local.EditorControlSettings
 import com.typewriter.notes.app.data.local.PhysicsFeelPreset
 import com.typewriter.notes.app.data.local.StudioPreferences
-import com.typewriter.notes.app.data.local.TypecraftFontVariant
 import com.typewriter.notes.app.data.repository.NoteExporter
 import com.typewriter.notes.app.data.repository.NotesRepository
 import com.typewriter.notes.app.data.repository.SettingsRepository
 import com.typewriter.notes.app.notifications.PinnedNoteNotificationManager
+import com.typewriter.notes.app.studio.paper.PaperStyle
+import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
+import com.typewriter.notes.app.studio.typography.InkColorPreset
+import com.typewriter.notes.app.studio.typography.VintageFontSpec
+import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.components.MechanicalParameterSlider
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
 import com.typewriter.notes.app.update.UpdateChecker
 import com.typewriter.notes.app.update.UpdateStatus
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val FONT_SCALE_OPTIONS = listOf(0.85f, 1.00f, 1.15f, 1.30f)
+private val FONT_SIZE_OPTIONS_SP = listOf(13f, 15f, 17f, 19f, 21f)
+private val LETTER_SPACING_OPTIONS_SP = listOf(-0.2f, 0.0f, 0.4f, 0.9f)
+private val LINE_HEIGHT_OPTIONS_MULT = listOf(0.90f, 1.00f, 1.15f, 1.30f)
 
 /**
  * Page 3 (Swipe Right from Archive / Top Studio Gear Icon): Clean iOS-inspired grouped
- * Settings across 8 calm sections without heavy borders or noisy outlines.
+ * Settings across calm sections without heavy borders or noisy outlines.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,6 +108,7 @@ fun SettingsScreen(
     studioPreferences: StudioPreferences = StudioPreferences(),
     updateStatus: UpdateStatus = UpdateStatus.Idle,
     onOpenAbout: () -> Unit = {},
+    onHorizontalChildScrollChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
@@ -199,6 +213,33 @@ fun SettingsScreen(
     }
 
     val areControlsAtDefault = EditorControlParam.entries.all { editorControls.isDefault(it) }
+    val paperSwatchScroll = rememberScrollState()
+    val fontSwatchScroll = rememberScrollState()
+    val inkSwatchScroll = rememberScrollState()
+
+    LaunchedEffect(
+        paperSwatchScroll.isScrollInProgress,
+        fontSwatchScroll.isScrollInProgress,
+        inkSwatchScroll.isScrollInProgress
+    ) {
+        onHorizontalChildScrollChange(
+            paperSwatchScroll.isScrollInProgress ||
+                fontSwatchScroll.isScrollInProgress ||
+                inkSwatchScroll.isScrollInProgress
+        )
+    }
+
+    val defaultPaperStyle = remember(colors) { PaperStyleRegistry.defaultForPalette(colors) }
+    val activePaperStyle = remember(studioPreferences.paperStyleId, colors) {
+        PaperStyleRegistry.resolveById(studioPreferences.paperStyleId, colors)
+    }
+    val defaultInkPreset = remember(colors) { VintageTypographyCatalog.defaultInkForPalette(colors) }
+    val activeInkPreset = remember(studioPreferences.inkColorId, colors) {
+        VintageTypographyCatalog.resolveInkPreset(studioPreferences.inkColorId, colors)
+    }
+    val activeFontSpec = remember(studioPreferences.fontPresetId) {
+        VintageTypographyCatalog.fontSpecById(studioPreferences.fontPresetId)
+    }
 
     Column(
         modifier = modifier
@@ -279,20 +320,105 @@ fun SettingsScreen(
             }
         }
 
-        // 2. TYPOGRAPHY
-        IosSettingsSection(title = "TYPOGRAPHY") {
-            TypecraftFontVariant.entries.forEachIndexed { idx, variant ->
-                if (idx > 0) IosInsetDivider()
-                IosCheckOptionRow(
-                    title = variant.displayName,
-                    subtitle = variant.subtitle,
-                    selected = variant == studioPreferences.fontVariant,
-                    onClick = {
-                        scope.launch { settingsRepository?.setFontVariant(variant) }
-                    }
+        // 2. PAPER SURFACE
+        IosSettingsSection(title = "PAPER SURFACE") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = activePaperStyle.displayName,
+                        style = typography.h3.copy(color = colors.inkPrimary)
+                    )
+                    BasicText(
+                        text = if (studioPreferences.paperStyleId == null) "AUTO" else "CUSTOM",
+                        style = typography.controlLabel.copy(color = colors.capsuleAccent)
+                    )
+                }
+                BasicText(
+                    text = activePaperStyle.description,
+                    style = typography.metadata.copy(color = colors.inkSecondary)
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(paperSwatchScroll),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PaperStyleSwatchCard(
+                        style = defaultPaperStyle,
+                        selected = studioPreferences.paperStyleId == null,
+                        isDarkContext = colors.isDark,
+                        onClick = {
+                            scope.launch { settingsRepository?.setPaperStyleId(null) }
+                        }
+                    )
+                    PaperStyleRegistry.curatedStyles.forEach { style ->
+                        PaperStyleSwatchCard(
+                            style = style,
+                            selected = studioPreferences.paperStyleId == style.id,
+                            isDarkContext = colors.isDark,
+                            onClick = {
+                                scope.launch { settingsRepository?.setPaperStyleId(style.id) }
+                            }
+                        )
+                    }
+                }
             }
+        }
+
+        // 3. TYPOGRAPHY & INK
+        IosSettingsSection(title = "TYPOGRAPHY & INK") {
+            // Compact live preview card on active paper & ink
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.75.dp, colors.hairlineBorder, RoundedCornerShape(10.dp))
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .matchParentSize()
+                ) {
+                    PaperSurfaceRenderer.drawPaperBackdrop(
+                        drawScope = this,
+                        style = activePaperStyle,
+                        isDarkContext = colors.isDark,
+                        showRuledLines = activePaperStyle.ruledLinesEnabled,
+                        showGrain = false
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    BasicText(
+                        text = "Dispatch Preview",
+                        style = typography.h3.copy(color = activeInkPreset.primaryInk),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    BasicText(
+                        text = "Quick brown keys strike warm ivory fiber in quiet cadence.",
+                        style = typography.body.copy(color = activeInkPreset.primaryInk),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             IosInsetDivider()
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -305,11 +431,101 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BasicText(
-                        text = "Editor Font Size",
+                        text = "Font Style",
                         style = typography.h3.copy(color = colors.inkPrimary)
                     )
                     BasicText(
-                        text = String.format(Locale.US, "%.2fx", studioPreferences.fontScale),
+                        text = activeFontSpec.displayName,
+                        style = typography.metadata.copy(color = colors.capsuleAccent)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(fontSwatchScroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VintageTypographyCatalog.allFontSpecs.forEach { spec ->
+                        FontPresetSwatchCard(
+                            spec = spec,
+                            selected = spec.id == activeFontSpec.id,
+                            onClick = {
+                                scope.launch { settingsRepository?.setFontPresetId(spec.id) }
+                            }
+                        )
+                    }
+                }
+            }
+
+            IosInsetDivider()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = "Ink Color",
+                        style = typography.h3.copy(color = colors.inkPrimary)
+                    )
+                    BasicText(
+                        text = activeInkPreset.displayName,
+                        style = typography.metadata.copy(color = colors.capsuleAccent)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(inkSwatchScroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    InkPresetSwatchChip(
+                        preset = defaultInkPreset,
+                        labelOverride = "Default",
+                        selected = studioPreferences.inkColorId == VintageTypographyCatalog.DEFAULT_INK_ID,
+                        onClick = {
+                            scope.launch {
+                                settingsRepository?.setInkColorId(VintageTypographyCatalog.DEFAULT_INK_ID)
+                            }
+                        }
+                    )
+                    VintageTypographyCatalog.inkPresets.forEach { preset ->
+                        InkPresetSwatchChip(
+                            preset = preset,
+                            selected = studioPreferences.inkColorId == preset.id,
+                            onClick = {
+                                scope.launch { settingsRepository?.setInkColorId(preset.id) }
+                            }
+                        )
+                    }
+                }
+            }
+
+            IosInsetDivider()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = "Font Size",
+                        style = typography.h3.copy(color = colors.inkPrimary)
+                    )
+                    BasicText(
+                        text = String.format(Locale.US, "%.0f sp", studioPreferences.fontSizeSp),
                         style = typography.numericValue.copy(color = colors.capsuleAccent)
                     )
                 }
@@ -317,13 +533,81 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FONT_SCALE_OPTIONS.forEach { scale ->
-                        val selected = kotlin.math.abs(studioPreferences.fontScale - scale) < 0.03f
+                    FONT_SIZE_OPTIONS_SP.forEach { sizeSp ->
+                        val selected = abs(studioPreferences.fontSizeSp - sizeSp) < 0.5f
                         IosChoiceChip(
-                            label = String.format(Locale.US, "%.2fx", scale),
+                            label = "${sizeSp.toInt()}sp",
                             selected = selected,
                             onClick = {
-                                scope.launch { settingsRepository?.setFontScale(scale) }
+                                scope.launch { settingsRepository?.setFontSizeSp(sizeSp) }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = "Letter Spacing",
+                        style = typography.h3.copy(color = colors.inkPrimary)
+                    )
+                    BasicText(
+                        text = String.format(Locale.US, "%+.1f sp", studioPreferences.letterSpacingSp),
+                        style = typography.numericValue.copy(color = colors.capsuleAccent)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LETTER_SPACING_OPTIONS_SP.forEach { spacing ->
+                        val selected = abs(studioPreferences.letterSpacingSp - spacing) < 0.08f
+                        val label = when {
+                            spacing < 0f -> "Tight"
+                            spacing < 0.1f -> "Normal"
+                            spacing < 0.6f -> "Wide"
+                            else -> "Airy"
+                        }
+                        IosChoiceChip(
+                            label = label,
+                            selected = selected,
+                            onClick = {
+                                scope.launch { settingsRepository?.setLetterSpacingSp(spacing) }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = "Line Spacing",
+                        style = typography.h3.copy(color = colors.inkPrimary)
+                    )
+                    BasicText(
+                        text = String.format(Locale.US, "%.2fx", studioPreferences.lineHeightMultiplier),
+                        style = typography.numericValue.copy(color = colors.capsuleAccent)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LINE_HEIGHT_OPTIONS_MULT.forEach { mult ->
+                        val selected = abs(studioPreferences.lineHeightMultiplier - mult) < 0.04f
+                        IosChoiceChip(
+                            label = String.format(Locale.US, "%.2fx", mult),
+                            selected = selected,
+                            onClick = {
+                                scope.launch { settingsRepository?.setLineHeightMultiplier(mult) }
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -858,6 +1142,166 @@ private fun IosChoiceChip(
             .padding(horizontal = 10.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
+        BasicText(
+            text = label,
+            style = typography.controlLabel.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
+            )
+        )
+    }
+}
+
+@Composable
+private fun PaperStyleSwatchCard(
+    style: PaperStyle,
+    selected: Boolean,
+    isDarkContext: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .width(78.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
+            .then(
+                if (selected) {
+                    Modifier.border(1.5.dp, colors.capsuleAccent, RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .semantics { contentDescription = "Select paper style ${style.displayName}" }
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .border(0.5.dp, colors.hairlineBorder, RoundedCornerShape(6.dp))
+        ) {
+            PaperSurfaceRenderer.drawPaperBackdrop(
+                drawScope = this,
+                style = style,
+                isDarkContext = isDarkContext,
+                showRuledLines = style.ruledLinesEnabled,
+                showGrain = false
+            )
+        }
+        BasicText(
+            text = style.displayName,
+            style = typography.controlLabel.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun FontPresetSwatchCard(
+    spec: VintageFontSpec,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
+            .then(
+                if (selected) {
+                    Modifier.border(1.2.dp, colors.capsuleAccent, RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .semantics { contentDescription = "Select font ${spec.displayName}" }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        BasicText(
+            text = "Aa",
+            style = typography.h2.copy(
+                fontFamily = spec.bodyFamily,
+                fontWeight = spec.bodyWeight,
+                color = if (selected) colors.onSelectedControlSurface else colors.inkPrimary
+            )
+        )
+        BasicText(
+            text = spec.displayName,
+            style = typography.controlLabel.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun InkPresetSwatchChip(
+    preset: InkColorPreset,
+    selected: Boolean,
+    labelOverride: String? = null,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+    val label = labelOverride ?: preset.displayName
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
+            .then(
+                if (selected) {
+                    Modifier.border(1.2.dp, colors.capsuleAccent, RoundedCornerShape(999.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .semantics { contentDescription = "Select ink color $label" }
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(preset.primaryInk)
+                .border(0.75.dp, colors.hairlineBorder, CircleShape)
+        )
         BasicText(
             text = label,
             style = typography.controlLabel.copy(

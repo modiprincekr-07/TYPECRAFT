@@ -101,6 +101,8 @@ import com.typewriter.notes.app.engine.editor.TypewriterInputEvent
 import com.typewriter.notes.app.engine.editor.UndoRedoManager
 import com.typewriter.notes.app.engine.physics.MechanicalTuningParams
 import com.typewriter.notes.app.engine.physics.rememberMechanicalPhysicsEngine
+import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.components.PaperAtmosphereLightingLayer
 import com.typewriter.notes.app.ui.components.PaperCaretStrikerLayer
 import com.typewriter.notes.app.ui.components.PhysicalPaperSheet
@@ -161,6 +163,20 @@ fun HomeEditorScreen(
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
+    val activePaperStyle = remember(studioPreferences.paperStyleId, colors) {
+        PaperStyleRegistry.resolveById(studioPreferences.paperStyleId, colors)
+    }
+    val activeInkPreset = remember(studioPreferences.inkColorId, colors) {
+        VintageTypographyCatalog.resolveInkPreset(studioPreferences.inkColorId, colors)
+    }
+    val paperColors = remember(colors, activeInkPreset) {
+        colors.copy(
+            paperInkPrimary = activeInkPreset.primaryInk,
+            paperInkSecondary = activeInkPreset.secondaryInk,
+            paperInkMuted = activeInkPreset.mutedInk,
+            paperAccentInk = activeInkPreset.accentInk
+        )
+    }
     val scope = rememberCoroutineScope()
     val effectivePersistScope = persistScope ?: scope
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -265,7 +281,7 @@ fun HomeEditorScreen(
         selection: TextRange,
         composition: TextRange? = null
     ): TextFieldValue = TextFieldValue(
-        annotatedString = RichTextController.buildAnnotatedString(doc, colors),
+        annotatedString = RichTextController.buildAnnotatedString(doc, paperColors),
         selection = TextRange(
             start = selection.start.coerceIn(0, doc.text.length),
             end = selection.end.coerceIn(0, doc.text.length)
@@ -365,8 +381,8 @@ fun HomeEditorScreen(
         }
     }
 
-    // Re-apply theme colors to body AnnotatedString smoothly when theme changes
-    LaunchedEffect(colors) {
+    // Re-apply theme & ink colors to body AnnotatedString smoothly when theme or ink changes
+    LaunchedEffect(paperColors) {
         if (bodyDoc.text.isNotEmpty()) {
             bodyValue = rebuildBodyField(
                 doc = bodyDoc,
@@ -725,9 +741,9 @@ fun HomeEditorScreen(
     }
     val charCount = titleValue.text.length + subtitleValue.text.length + bodyValue.text.length
 
-    val inkShadow = remember(colors.paperInkPrimary) {
+    val inkShadow = remember(paperColors.paperInkPrimary) {
         Shadow(
-            color = colors.paperInkPrimary.copy(alpha = 0.09f),
+            color = paperColors.paperInkPrimary.copy(alpha = 0.09f),
             offset = Offset(0.35f, 0.55f),
             blurRadius = 0.7f
         )
@@ -1012,6 +1028,7 @@ fun HomeEditorScreen(
                                 scrollState.value > 8 || overhangFraction > 0.15f || bodyDoc.text.count { it == '\n' } >= 2
                             },
                             scrollOffsetPxProvider = { scrollState.value.toFloat() },
+                            paperStyle = activePaperStyle,
                             modifier = Modifier
                                 .fillMaxWidth(TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION)
                                 .widthIn(max = 396.dp)
@@ -1028,7 +1045,8 @@ fun HomeEditorScreen(
                                 // Layers 1 / 3 / 8a (Strictly clipped to paper, drawn behind striker & editable text)
                                 PaperAtmosphereLightingLayer(
                                     physicsEngine = physicsEngine,
-                                    controlsProvider = { localSettings }
+                                    controlsProvider = { localSettings },
+                                    paperStyle = activePaperStyle
                                 )
 
                                 // Paper-interior full-reach typebar striker drawn strictly BEHIND text ink
@@ -1076,10 +1094,10 @@ fun HomeEditorScreen(
                                                     },
                                                     placeholder = "Write a love note?",
                                                     textStyle = typography.title.copy(
-                                                        color = colors.paperInkPrimary,
+                                                        color = paperColors.paperInkPrimary,
                                                         shadow = inkShadow
                                                     ),
-                                                    placeholderColor = colors.paperInkMuted,
+                                                    placeholderColor = paperColors.paperInkMuted,
                                                     imeAction = ImeAction.Next,
                                                     keyboardActions = KeyboardActions(
                                                         onNext = { subtitleFocusRequester.requestFocus() }
@@ -1103,10 +1121,10 @@ fun HomeEditorScreen(
                                                     },
                                                     placeholder = "Optional subtitle...",
                                                     textStyle = typography.subtitle.copy(
-                                                        color = colors.paperInkSecondary,
+                                                        color = paperColors.paperInkSecondary,
                                                         shadow = inkShadow
                                                     ),
-                                                    placeholderColor = colors.paperInkMuted.copy(alpha = 0.78f),
+                                                    placeholderColor = paperColors.paperInkMuted.copy(alpha = 0.78f),
                                                     imeAction = ImeAction.Next,
                                                     keyboardActions = KeyboardActions(
                                                         onNext = { bodyFocusRequester.requestFocus() }
@@ -1169,10 +1187,10 @@ fun HomeEditorScreen(
                                                     onValueChange = ::handleBodyChange,
                                                     placeholder = "Begin here.",
                                                     textStyle = typography.body.copy(
-                                                        color = colors.paperInkPrimary,
+                                                        color = paperColors.paperInkPrimary,
                                                         shadow = inkShadow
                                                     ),
-                                                    placeholderColor = colors.paperInkMuted,
+                                                    placeholderColor = paperColors.paperInkMuted,
                                                     imeAction = ImeAction.Default,
                                                     minHeightDp = 38,
                                                     extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
