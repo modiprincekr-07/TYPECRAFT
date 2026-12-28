@@ -592,7 +592,9 @@ object RichTextController {
      */
     fun buildAnnotatedString(
         doc: RichDocumentData,
-        colors: TypecraftColorPalette
+        colors: TypecraftColorPalette,
+        searchMatches: List<IntRange> = emptyList(),
+        activeSearchMatchIndex: Int = -1
     ): AnnotatedString {
         val text = doc.text
         return buildAnnotatedString {
@@ -716,6 +718,26 @@ object RichTextController {
                         e
                     )
                     addStringAnnotation(tag = URL_ANNOTATION_TAG, annotation = url, start = s, end = e)
+                }
+            }
+
+            // Optional in-note search highlight spans
+            if (searchMatches.isNotEmpty()) {
+                val passiveBg = colors.capsuleAccent.copy(alpha = 0.24f)
+                val activeBg = colors.capsuleAccent.copy(alpha = 0.48f)
+                searchMatches.forEachIndexed { idx, range ->
+                    val s = range.first.coerceIn(0, text.length)
+                    val e = (range.last + 1).coerceIn(s, text.length)
+                    if (e > s) {
+                        addStyle(
+                            SpanStyle(
+                                background = if (idx == activeSearchMatchIndex) activeBg else passiveBg,
+                                fontWeight = if (idx == activeSearchMatchIndex) FontWeight.SemiBold else null
+                            ),
+                            s,
+                            e
+                        )
+                    }
                 }
             }
         }

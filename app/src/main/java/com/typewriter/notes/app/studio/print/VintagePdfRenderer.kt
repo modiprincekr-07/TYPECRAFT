@@ -27,6 +27,8 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.typewriter.notes.app.R
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.productivity.SignatureStorage
+import com.typewriter.notes.app.studio.productivity.SignatureStroke
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.theme.TypecraftColorPalette
@@ -148,6 +150,11 @@ object VintagePdfRenderer {
 
         val bitmap = imageBitmap.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(bitmap)
+        val signatureStrokes = if (config.includeSignature) {
+            SignatureStorage.loadStrokes(context)
+        } else {
+            emptyList()
+        }
         canvas.save()
         canvas.scale(scale, scale)
         drawPageOverlay(
@@ -159,7 +166,8 @@ object VintagePdfRenderer {
             secondaryInkArgb = inkPreset.secondaryInk.toArgb(),
             mutedInkArgb = inkPreset.mutedInk.toArgb(),
             accentInkArgb = inkPreset.accentInk.toArgb(),
-            typefaces = typefaces
+            typefaces = typefaces,
+            signatureStrokes = signatureStrokes
         )
         canvas.restore()
 
@@ -188,6 +196,11 @@ object VintagePdfRenderer {
         )
         val totalPages = prepared.slices.size.coerceAtLeast(1)
         val pdf = PdfDocument()
+        val signatureStrokes = if (config.includeSignature) {
+            SignatureStorage.loadStrokes(context)
+        } else {
+            emptyList()
+        }
 
         for (i in 0 until totalPages) {
             if (cancellationSignal?.isCanceled == true) break
@@ -225,7 +238,8 @@ object VintagePdfRenderer {
                 secondaryInkArgb = inkPreset.secondaryInk.toArgb(),
                 mutedInkArgb = inkPreset.mutedInk.toArgb(),
                 accentInkArgb = inkPreset.accentInk.toArgb(),
-                typefaces = typefaces
+                typefaces = typefaces,
+                signatureStrokes = signatureStrokes
             )
             pdf.finishPage(page)
         }
@@ -493,7 +507,8 @@ object VintagePdfRenderer {
         secondaryInkArgb: Int,
         mutedInkArgb: Int,
         accentInkArgb: Int,
-        typefaces: TypefaceSet
+        typefaces: TypefaceSet,
+        signatureStrokes: List<SignatureStroke> = emptyList()
     ) {
         val w = prepared.pageWidthPt.toFloat()
         val h = prepared.pageHeightPt.toFloat()
@@ -582,6 +597,28 @@ object VintagePdfRenderer {
             canvas.translate(prepared.marginPt, cursorY - sliceTopPx)
             bodyLayout.draw(canvas)
             canvas.restore()
+            cursorY = clipBottom
+        }
+
+        if (config.includeSignature &&
+            signatureStrokes.isNotEmpty() &&
+            slice.pageIndex == totalPages - 1
+        ) {
+            val sigW = (prepared.contentWidthPt * 0.34f).coerceIn(56f, 136f)
+            val sigH = sigW * 0.34f
+            val sigLeft = prepared.marginPt + prepared.contentWidthPt - sigW
+            val maxTop = (h - prepared.bottomReservePt - sigH - 6f).coerceAtLeast(prepared.topStartPt)
+            val sigTop = minOf(cursorY + 10f, maxTop)
+            SignatureStorage.drawSignatureOnCanvas(
+                canvas = canvas,
+                strokes = signatureStrokes,
+                left = sigLeft,
+                top = sigTop,
+                width = sigW,
+                height = sigH,
+                colorArgb = secondaryInkArgb,
+                strokeWidthPx = 1.25f
+            )
         }
 
         if (config.showPageNumbers) {

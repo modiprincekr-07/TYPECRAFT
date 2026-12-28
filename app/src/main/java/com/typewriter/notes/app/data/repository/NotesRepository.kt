@@ -12,7 +12,10 @@ import com.typewriter.notes.app.data.local.NoteWithRelations
 import com.typewriter.notes.app.engine.editor.RichDocumentData
 import com.typewriter.notes.app.engine.editor.RichTextController
 import com.typewriter.notes.app.engine.editor.RichTextSerializer
+import com.typewriter.notes.app.studio.productivity.NoteTemplate
+import java.io.OutputStream
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -98,6 +101,26 @@ class NotesRepository(
 
     suspend fun createBlankNote(defaultCategoryId: Long? = null): Long {
         val id = createBlankNoteInternal(defaultCategoryId)
+        draftDataStore.saveActiveNoteId(id)
+        return id
+    }
+
+    suspend fun createNoteFromTemplate(
+        template: NoteTemplate,
+        defaultCategoryId: Long? = null
+    ): Long {
+        val now = clockMs()
+        val richDoc = template.toRichDocument()
+        val entity = NoteEntity.fromRichContent(
+            title = template.noteTitle,
+            subtitle = template.noteSubtitle,
+            body = richDoc,
+            categoryId = validateCategoryId(defaultCategoryId),
+            cursorPosition = richDoc.text.length,
+            createdAt = now,
+            updatedAt = now
+        )
+        val id = noteDao.upsertNote(entity)
         draftDataStore.saveActiveNoteId(id)
         return id
     }
@@ -337,6 +360,16 @@ class NotesRepository(
         )
     }
 
+    suspend fun exportFullBackupZip(outputStream: OutputStream) {
+        val backupJson = exportFullBackupJson()
+        val notesWithRelations = allNotes.first()
+        BackupZipExporter.writeZipBackup(
+            outputStream = outputStream,
+            backupJson = backupJson,
+            notes = notesWithRelations
+        )
+    }
+
     suspend fun importFullBackupJson(rawJson: String): BackupImportResult {
         val payload = BackupSerializer.deserialize(rawJson)
 
@@ -384,15 +417,30 @@ class NotesRepository(
             }
         }
 
+        val existingNotesByFingerprint = noteDao.getAllNotesOnce()
+            .associateBy { noteFingerprint(it) }
+            .toMutableMap()
         val noteIdMap = HashMap<Long, Long>()
         var notesAdded = 0
+        var notesSkipped = 0
         for (note in payload.notes) {
+            val fingerprint = noteFingerprint(note)
+            val existingMatch = existingNotesByFingerprint[fingerprint]
+            if (existingMatch != null) {
+                noteIdMap[note.id] = existingMatch.id
+                notesSkipped++
+                continue
+            }
             val mappedCategoryId = note.categoryId?.let { categoryIdMap[it] }
             val insertedNoteId = noteDao.upsertNote(
                 note.copy(
                     id = 0L,
                     categoryId = mappedCategoryId
                 )
+            )
+            existingNotesByFingerprint[fingerprint] = note.copy(
+                id = insertedNoteId,
+                categoryId = mappedCategoryId
             )
             noteIdMap[note.id] = insertedNoteId
             notesAdded++
@@ -412,9 +460,13 @@ class NotesRepository(
         return BackupImportResult(
             notesImported = notesAdded,
             categoriesImported = categoriesAdded,
-            labelsImported = labelsAdded
+            labelsImported = labelsAdded,
+            notesSkipped = notesSkipped
         )
     }
+
+    private fun noteFingerprint(note: NoteEntity): String =
+        "${note.createdAt}|${note.title.trim()}|${note.subtitle.trim()}|${note.contentPlain}"
 
     fun formatShareText(item: NoteWithRelations): String = buildString {
         val title = item.note.title.trim()

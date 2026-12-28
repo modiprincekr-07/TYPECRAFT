@@ -63,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.productivity.SignatureStorage
 import com.typewriter.notes.app.studio.print.PdfPreviewPageResult
 import com.typewriter.notes.app.studio.print.PrintMarginScale
 import com.typewriter.notes.app.studio.print.PrintPageSize
@@ -100,6 +101,11 @@ fun PrintStudioSheet(
     var currentPageIndex by remember(initialConfig) { mutableIntStateOf(0) }
     var isExporting by remember { mutableStateOf(false) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var showSignaturePad by remember { mutableStateOf(false) }
+    var signatureRevision by remember { mutableIntStateOf(0) }
+    var hasSignature by remember(signatureRevision) {
+        mutableStateOf(SignatureStorage.hasSavedSignature(context))
+    }
 
     LaunchedEffect(feedbackMessage) {
         if (feedbackMessage != null) {
@@ -111,9 +117,7 @@ fun PrintStudioSheet(
     val staticPalette = remember(themeMode) { paletteFor(themeMode) }
     val previewResult by produceState<PdfPreviewPageResult?>(
         initialValue = null,
-        key1 = config,
-        key2 = currentPageIndex,
-        key3 = staticPalette
+        keys = arrayOf(config, currentPageIndex, staticPalette, signatureRevision)
     ) {
         value = withContext(Dispatchers.Default) {
             VintagePdfRenderer.renderPagePreviewBitmap(
@@ -446,6 +450,22 @@ fun PrintStudioSheet(
                         selected = config.showHeaderTitle,
                         onClick = { config = config.copy(showHeaderTitle = !config.showHeaderTitle) }
                     )
+                    PrintPillChip(
+                        label = if (config.includeSignature && hasSignature) "Signature ✓" else "Signature",
+                        selected = config.includeSignature && hasSignature,
+                        onClick = {
+                            if (hasSignature) {
+                                config = config.copy(includeSignature = !config.includeSignature)
+                            } else {
+                                showSignaturePad = true
+                            }
+                        }
+                    )
+                    PrintPillChip(
+                        label = if (hasSignature) "Edit Sign" else "Draw Sign",
+                        selected = false,
+                        onClick = { showSignaturePad = true }
+                    )
                 }
             }
 
@@ -615,6 +635,17 @@ fun PrintStudioSheet(
                     )
                 }
             }
+        }
+
+        if (showSignaturePad) {
+            SignaturePadSheet(
+                onSignatureSaved = { saved ->
+                    signatureRevision++
+                    hasSignature = saved
+                    config = config.copy(includeSignature = saved)
+                },
+                onDismiss = { showSignaturePad = false }
+            )
         }
     }
 }

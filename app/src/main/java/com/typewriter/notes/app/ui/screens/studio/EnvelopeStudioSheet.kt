@@ -39,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -79,6 +82,9 @@ import com.typewriter.notes.app.studio.envelope.EnvelopeTemplate
 import com.typewriter.notes.app.studio.envelope.WaxSealStyle
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.productivity.SignaturePoint
+import com.typewriter.notes.app.studio.productivity.SignatureStorage
+import com.typewriter.notes.app.studio.productivity.SignatureStroke
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
 import com.typewriter.notes.app.studio.story.StoryCardRenderer
 import com.typewriter.notes.app.studio.typography.InkColorPreset
@@ -98,6 +104,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun EnvelopeStudioSheet(
     initialConfig: EnvelopeConfig,
+    reducedMotion: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val colors = TypecraftTheme.colors
@@ -111,6 +118,10 @@ fun EnvelopeStudioSheet(
     var selectedTemplate by remember { mutableStateOf(EnvelopeTemplate.BLANK_LETTER) }
     var isEnvelopeOpened by remember { mutableStateOf(false) }
     var isExportingPng by remember { mutableStateOf(false) }
+    var showSignaturePad by remember { mutableStateOf(false) }
+    var signatureRevision by remember { mutableIntStateOf(0) }
+    val signatureStrokes = remember(signatureRevision) { SignatureStorage.loadStrokes(context) }
+    val hasSignature = signatureStrokes.isNotEmpty()
 
     val activePalette = remember(themeMode) { paletteFor(themeMode) }
     val paperStyle = remember(config.paperStyleId, activePalette) {
@@ -160,7 +171,9 @@ fun EnvelopeStudioSheet(
                     paperStyle = paperStyle,
                     fontSpec = fontSpec,
                     inkPreset = inkPreset,
+                    signatureStrokes = signatureStrokes,
                     isOpened = isEnvelopeOpened,
+                    reducedMotion = reducedMotion,
                     onToggleOpen = { isEnvelopeOpened = !isEnvelopeOpened }
                 )
             }
@@ -343,6 +356,29 @@ fun EnvelopeStudioSheet(
                     }
                 }
 
+                EnvelopeSectionLabel("SIGNATURE STAMP")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EnvelopeChoiceChip(
+                        label = if (config.includeSignature && hasSignature) "Stamp Signature ✓" else "Stamp Signature",
+                        selected = config.includeSignature && hasSignature,
+                        onClick = {
+                            if (hasSignature) {
+                                config = config.copy(includeSignature = !config.includeSignature)
+                            } else {
+                                showSignaturePad = true
+                            }
+                        }
+                    )
+                    EnvelopeChoiceChip(
+                        label = if (hasSignature) "Edit Signature" else "Draw Signature",
+                        selected = false,
+                        onClick = { showSignaturePad = true }
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
@@ -389,6 +425,16 @@ fun EnvelopeStudioSheet(
                         }
                     }
                 }
+            )
+        }
+
+        if (showSignaturePad) {
+            SignaturePadSheet(
+                onSignatureSaved = { saved ->
+                    signatureRevision++
+                    config = config.copy(includeSignature = saved)
+                },
+                onDismiss = { showSignaturePad = false }
             )
         }
     }
@@ -476,12 +522,14 @@ private fun InteractiveEnvelopePreview(
     paperStyle: PaperStyle,
     fontSpec: VintageFontSpec,
     inkPreset: InkColorPreset,
+    signatureStrokes: List<SignatureStroke>,
     isOpened: Boolean,
+    reducedMotion: Boolean,
     onToggleOpen: () -> Unit
 ) {
     val openProgress by animateFloatAsState(
         targetValue = if (isOpened) 1f else 0f,
-        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (reducedMotion) 120 else 720, easing = FastOutSlowInEasing),
         label = "envelopeOpenProgress"
     )
     val interaction = remember { MutableInteractionSource() }
@@ -508,8 +556,16 @@ private fun InteractiveEnvelopePreview(
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                role = Role.Button,
                 onClick = onToggleOpen
-            ),
+            )
+            .semantics {
+                contentDescription = if (isOpened) {
+                    "Seal envelope preview"
+                } else {
+                    "Break wax seal and open envelope preview"
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -621,6 +677,46 @@ private fun InteractiveEnvelopePreview(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            if (config.includeSignature && signatureStrokes.isNotEmpty()) {
+                                val sigPath = remember { Path() }
+                                Canvas(
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .width(84.dp)
+                                        .height(28.dp)
+                                ) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val strokeStyle = Stroke(
+                                        width = 1.6.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                    for (stroke in signatureStrokes) {
+                                        val pts: List<SignaturePoint> = stroke.points
+                                        if (pts.isEmpty()) continue
+                                        if (pts.size == 1) {
+                                            drawCircle(
+                                                color = inkColor,
+                                                radius = 1.2.dp.toPx(),
+                                                center = Offset(pts[0].x * w, pts[0].y * h)
+                                            )
+                                        } else {
+                                            sigPath.reset()
+                                            sigPath.moveTo(pts[0].x * w, pts[0].y * h)
+                                            for (i in 1 until pts.size) {
+                                                val prev = pts[i - 1]
+                                                val cur = pts[i]
+                                                val px = prev.x * w
+                                                val py = prev.y * h
+                                                sigPath.quadraticTo(px, py, (px + cur.x * w) * 0.5f, (py + cur.y * h) * 0.5f)
+                                            }
+                                            sigPath.lineTo(pts.last().x * w, pts.last().y * h)
+                                            drawPath(sigPath, color = inkColor, style = strokeStyle)
+                                        }
+                                    }
+                                }
+                            }
                             if (config.senderName.isNotBlank()) {
                                 BasicText(
                                     text = "— ${config.senderName.trim()}",

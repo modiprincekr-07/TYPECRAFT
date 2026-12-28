@@ -150,6 +150,7 @@ fun PhysicalPaperSheet(
     hasTopScrollSegmentProvider: () -> Boolean = { false },
     scrollOffsetPxProvider: () -> Float = { 0f },
     paperStyle: PaperStyle? = null,
+    reducedMotion: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = TypecraftTheme.colors
@@ -159,8 +160,8 @@ fun PhysicalPaperSheet(
     val bottomCornerPx = with(density) { 3.dp.toPx() }
     val deckleAmpPx = with(density) { resolvedStyle.deckleAmplitudeDp.dp.toPx() }
     val foldSizePx = with(density) { 16.dp.toPx() }
-    val curlSagDipPx = with(density) { 28.dp.toPx() }
-    val curlSideInsetPx = with(density) { 12.dp.toPx() }
+    val curlSagDipPx = with(density) { (if (reducedMotion) 4.dp else 28.dp).toPx() }
+    val curlSideInsetPx = with(density) { (if (reducedMotion) 2.dp else 12.dp).toPx() }
 
     val foldShadowPath = remember { Path() }
     val foldFlapPath = remember { Path() }
@@ -175,21 +176,23 @@ fun PhysicalPaperSheet(
     }
     val foldVisibility by animateFloatAsState(
         targetValue = if (showTopRightCornerFold) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (reducedMotion) 60 else 220, easing = FastOutSlowInEasing),
         label = "topRightFoldVisibility"
     )
     val effectiveFoldPx = ((foldSizePx * foldVisibility * 4f).roundToInt() / 4f)
         .let { if (it < 2.2f) 0f else it }
 
-    val targetCurlAmount by remember(topOverhangFractionProvider, hasTopScrollSegmentProvider) {
+    val targetCurlAmount by remember(topOverhangFractionProvider, hasTopScrollSegmentProvider, reducedMotion) {
         derivedStateOf {
-            val overhang = topOverhangFractionProvider().coerceIn(0f, 1f)
-            maxOf(overhang, if (hasTopFoldSegment) 0.42f else 0f)
+            if (reducedMotion) 0f else {
+                val overhang = topOverhangFractionProvider().coerceIn(0f, 1f)
+                maxOf(overhang, if (hasTopFoldSegment) 0.42f else 0f)
+            }
         }
     }
     val curlProgress by animateFloatAsState(
         targetValue = targetCurlAmount,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (reducedMotion) 60 else 360, easing = FastOutSlowInEasing),
         label = "paperCurlDepth"
     )
     // Quantize shape curl in 0.025 increments so outline updates smoothly without per-frame allocations
@@ -218,16 +221,16 @@ fun PhysicalPaperSheet(
     Box(
         modifier = modifier
             .graphicsLayer {
-                val overhang = topOverhangFractionProvider().coerceIn(0f, 1f)
-                val droop = paperGravityDroopProvider()
+                val overhang = if (reducedMotion) 0f else topOverhangFractionProvider().coerceIn(0f, 1f)
+                val droop = if (reducedMotion) 0f else paperGravityDroopProvider()
                 transformOrigin = TransformOrigin(0.5f, 1.0f)
                 translationX = carriageOffsetXProvider()
                 translationY = paperFeedOffsetProvider() +
                     droop * (0.34f + overhang * 0.66f) +
                     overhang * 9.dp.toPx()
                 // Gravity-weighted forward curl & lean anchored at platen so bottom line stays flat
-                rotationZ = (droop * 0.045f * overhang).coerceIn(-1.2f, 1.2f)
-                rotationX = -overhang * 11.5f
+                rotationZ = if (reducedMotion) 0f else (droop * 0.045f * overhang).coerceIn(-1.2f, 1.2f)
+                rotationX = if (reducedMotion) 0f else -overhang * 11.5f
                 cameraDistance = 13.5f * density.density
             }
             // Soft outer studio drop shadow & paper sheet thickness

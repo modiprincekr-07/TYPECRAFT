@@ -60,6 +60,7 @@ data class StoryCardConfig(
     val showDateStamp: Boolean = true,
     val showWatermark: Boolean = true,
     val showBorder: Boolean = true,
+    val includeSignature: Boolean = false,
     val title: String = "",
     val quoteText: String = "",
     val subtitle: String = "",

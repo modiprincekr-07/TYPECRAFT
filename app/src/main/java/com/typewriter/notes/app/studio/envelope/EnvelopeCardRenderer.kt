@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.res.ResourcesCompat
 import com.typewriter.notes.app.R
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.productivity.SignatureStorage
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.theme.TypecraftColorPalette
@@ -186,6 +187,26 @@ object EnvelopeCardRenderer {
                     typeface = Typeface.create(bodyTypeface, Typeface.ITALIC)
                 }
                 canvas.drawText("— $sender", sheetLeft + textPad, cy + 28f, sigPaint)
+            }
+
+            if (config.includeSignature) {
+                val strokes = SignatureStorage.loadStrokes(context)
+                if (strokes.isNotEmpty()) {
+                    val sigW = sheetW * 0.30f
+                    val sigH = sigW * 0.34f
+                    val sigLeft = sheetRight - textPad - sigW
+                    val sigTop = (envTop - sigH - 18f).coerceAtLeast(sheetTop + 40f)
+                    SignatureStorage.drawSignatureOnCanvas(
+                        canvas = canvas,
+                        strokes = strokes,
+                        left = sigLeft,
+                        top = sigTop,
+                        width = sigW,
+                        height = sigH,
+                        colorArgb = inkPreset.primaryInk.toArgb(),
+                        strokeWidthPx = 3.2f
+                    )
+                }
             }
         }
 

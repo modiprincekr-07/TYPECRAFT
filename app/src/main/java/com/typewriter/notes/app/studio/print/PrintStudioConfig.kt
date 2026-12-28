@@ -50,6 +50,7 @@ data class PrintStudioConfig(
     val showDateStamp: Boolean = true,
     val showPageNumbers: Boolean = true,
     val showHeaderTitle: Boolean = true,
+    val includeSignature: Boolean = false,
     val marginScale: PrintMarginScale = PrintMarginScale.NORMAL,
     val title: String = "",
     val subtitle: String = "",

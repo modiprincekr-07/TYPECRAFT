@@ -25,6 +25,8 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.typewriter.notes.app.R
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.productivity.SignatureStorage
+import com.typewriter.notes.app.studio.productivity.SignatureStroke
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.theme.TypecraftColorPalette
@@ -87,6 +89,11 @@ object StoryCardRenderer {
 
         val bitmap = imageBitmap.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(bitmap)
+        val signatureStrokes = if (config.includeSignature) {
+            SignatureStorage.loadStrokes(context)
+        } else {
+            emptyList()
+        }
         drawStoryCardOverlay(
             canvas = canvas,
             widthPx = widthPx,
@@ -96,7 +103,8 @@ object StoryCardRenderer {
             secondaryInkArgb = inkPreset.secondaryInk.toArgb(),
             mutedInkArgb = inkPreset.mutedInk.toArgb(),
             accentInkArgb = inkPreset.accentInk.toArgb(),
-            typefaces = typefaces
+            typefaces = typefaces,
+            signatureStrokes = signatureStrokes
         )
         return bitmap
     }
@@ -233,7 +241,8 @@ object StoryCardRenderer {
         secondaryInkArgb: Int,
         mutedInkArgb: Int,
         accentInkArgb: Int,
-        typefaces: TypefacePair
+        typefaces: TypefacePair,
+        signatureStrokes: List<SignatureStroke>
     ) {
         val borderInset = computeBorderInsetPx(widthPx)
         val contentMargin = computeContentPaddingPx(widthPx, config.showBorder)
@@ -393,6 +402,25 @@ object StoryCardRenderer {
             canvas.translate(contentMargin, drawY)
             attrLayout.draw(canvas)
             canvas.restore()
+            drawY += attrLayout.height
+        }
+
+        if (config.includeSignature && signatureStrokes.isNotEmpty()) {
+            val sigWidth = (widthPx * 0.28f).coerceAtLeast(64f)
+            val sigHeight = sigWidth * 0.34f
+            val sigLeft = widthPx - contentMargin - sigWidth
+            val maxSigTop = (heightPx - bottomReserve - sigHeight - widthPx * 0.015f).coerceAtLeast(topCursorY)
+            val sigTop = minOf(drawY + widthPx * 0.025f, maxSigTop)
+            SignatureStorage.drawSignatureOnCanvas(
+                canvas = canvas,
+                strokes = signatureStrokes,
+                left = sigLeft,
+                top = sigTop,
+                width = sigWidth,
+                height = sigHeight,
+                colorArgb = secondaryInkArgb,
+                strokeWidthPx = (widthPx * 0.0038f).coerceIn(1.5f, 4.2f)
+            )
         }
 
         if (config.showWatermark) {

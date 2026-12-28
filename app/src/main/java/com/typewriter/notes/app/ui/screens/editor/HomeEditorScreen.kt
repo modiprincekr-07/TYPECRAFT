@@ -2,6 +2,7 @@ package com.typewriter.notes.app.ui.screens.editor
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,10 +35,18 @@ import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -110,6 +119,9 @@ import com.typewriter.notes.app.studio.garden.GardenMode
 import com.typewriter.notes.app.studio.garden.TypeGardenOverlay
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.print.PrintStudioConfig
+import com.typewriter.notes.app.studio.productivity.InNoteSearchEngine
+import com.typewriter.notes.app.studio.productivity.NoteTemplate
+import com.typewriter.notes.app.studio.productivity.WritingStats
 import com.typewriter.notes.app.studio.story.StoryCardConfig
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.components.PaperAtmosphereLightingLayer
@@ -121,8 +133,11 @@ import com.typewriter.notes.app.ui.components.TypewriterMachineDeck
 import com.typewriter.notes.app.ui.components.TypewriterStudioCoordinates
 import com.typewriter.notes.app.ui.components.VintageFormattingToolbar
 import com.typewriter.notes.app.ui.screens.studio.EnvelopeStudioSheet
+import com.typewriter.notes.app.ui.screens.studio.NoteStatsDialog
 import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
+import com.typewriter.notes.app.ui.screens.studio.SignaturePadSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
+import com.typewriter.notes.app.ui.screens.studio.TemplatePickerDialog
 import com.typewriter.notes.app.ui.screens.studio.TypeGardenSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
@@ -213,6 +228,12 @@ fun HomeEditorScreen(
     var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
     var envelopeConfig by remember { mutableStateOf<EnvelopeConfig?>(null) }
     var isGardenSheetVisible by rememberSaveable { mutableStateOf(false) }
+    var isTemplatePickerVisible by rememberSaveable { mutableStateOf(false) }
+    var isNoteStatsVisible by rememberSaveable { mutableStateOf(false) }
+    var isSignaturePadVisible by rememberSaveable { mutableStateOf(false) }
+    var isInNoteSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var inNoteSearchQuery by rememberSaveable { mutableStateOf("") }
+    var activeSearchMatchIndex by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(persistedSettings) {
         localSettings = persistedSettings
@@ -247,6 +268,7 @@ fun HomeEditorScreen(
     var autosaveStatus by remember { mutableStateOf(AutosaveStatus.IDLE) }
     var lastSavedSignature by remember { mutableStateOf<Triple<String, String, RichDocumentData>?>(null) }
     var isCurrentNoteNotificationPinned by remember { mutableStateOf(false) }
+    var isCurrentNoteFavourite by remember { mutableStateOf(false) }
 
     val observedActiveNote by (
         if (notesRepository != null && loadedNoteId != null) {
@@ -256,8 +278,11 @@ fun HomeEditorScreen(
         }
         )
 
-    LaunchedEffect(observedActiveNote?.note?.isNotificationPinned) {
-        observedActiveNote?.note?.let { isCurrentNoteNotificationPinned = it.isNotificationPinned }
+    LaunchedEffect(observedActiveNote?.note?.isNotificationPinned, observedActiveNote?.note?.isFavourite) {
+        observedActiveNote?.note?.let {
+            isCurrentNoteNotificationPinned = it.isNotificationPinned
+            isCurrentNoteFavourite = it.isFavourite
+        }
     }
 
     LaunchedEffect(focusRequestToken, loadedNoteId, hasHydratedDraft) {
@@ -297,12 +322,30 @@ fun HomeEditorScreen(
         activeFieldKey = activeField.name
     )
 
+    val inNoteSearchMatches = remember(bodyDoc.text, inNoteSearchQuery, isInNoteSearchOpen) {
+        if (isInNoteSearchOpen) {
+            InNoteSearchEngine.findMatches(bodyDoc.text, inNoteSearchQuery)
+        } else {
+            emptyList()
+        }
+    }
+    val clampedSearchMatchIndex = if (inNoteSearchMatches.isEmpty()) {
+        -1
+    } else {
+        activeSearchMatchIndex.coerceIn(0, inNoteSearchMatches.lastIndex)
+    }
+
     fun rebuildBodyField(
         doc: RichDocumentData,
         selection: TextRange,
         composition: TextRange? = null
     ): TextFieldValue = TextFieldValue(
-        annotatedString = RichTextController.buildAnnotatedString(doc, paperColors),
+        annotatedString = RichTextController.buildAnnotatedString(
+            doc = doc,
+            colors = paperColors,
+            searchMatches = inNoteSearchMatches,
+            activeSearchMatchIndex = clampedSearchMatchIndex
+        ),
         selection = TextRange(
             start = selection.start.coerceIn(0, doc.text.length),
             end = selection.end.coerceIn(0, doc.text.length)
@@ -402,15 +445,13 @@ fun HomeEditorScreen(
         }
     }
 
-    // Re-apply theme & ink colors to body AnnotatedString smoothly when theme or ink changes
-    LaunchedEffect(paperColors) {
-        if (bodyDoc.text.isNotEmpty()) {
-            bodyValue = rebuildBodyField(
-                doc = bodyDoc,
-                selection = bodyValue.selection,
-                composition = bodyValue.composition
-            )
-        }
+    // Re-apply theme, ink colors, and in-note search highlights cleanly when changed
+    LaunchedEffect(paperColors, inNoteSearchMatches, clampedSearchMatchIndex) {
+        bodyValue = rebuildBodyField(
+            doc = bodyDoc,
+            selection = bodyValue.selection,
+            composition = bodyValue.composition
+        )
     }
 
     // Debounced 400ms Room autosave with subtle save tick sound
@@ -757,10 +798,24 @@ fun HomeEditorScreen(
         onVerticalScrollActiveChange(scrollState.isScrollInProgress)
     }
 
-    val wordCount = remember(titleValue.text, subtitleValue.text, bodyValue.text) {
-        countWords(titleValue.text) + countWords(subtitleValue.text) + countWords(bodyValue.text)
+    val writingStats = remember(titleValue.text, subtitleValue.text, bodyDoc.text) {
+        WritingStats.analyze(
+            title = titleValue.text,
+            subtitle = subtitleValue.text,
+            body = bodyDoc.text
+        )
     }
-    val charCount = titleValue.text.length + subtitleValue.text.length + bodyValue.text.length
+    val wordCount = writingStats.wordCount
+    val charCount = writingStats.charCount
+
+    LaunchedEffect(clampedSearchMatchIndex, inNoteSearchMatches, bodyLayout) {
+        if (clampedSearchMatchIndex in inNoteSearchMatches.indices && bodyLayout != null) {
+            val targetOffset = inNoteSearchMatches[clampedSearchMatchIndex].first.coerceIn(0, bodyDoc.text.length)
+            val rect = CaretTracker.resolveCursorRect(bodyLayout!!, targetOffset)
+            val desiredY = (rect.top - 48f).roundToInt().coerceIn(0, scrollState.maxValue)
+            scrollState.animateScrollTo(desiredY)
+        }
+    }
 
     val inkShadow = remember(paperColors.paperInkPrimary) {
         Shadow(
@@ -791,314 +846,564 @@ fun HomeEditorScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Subtle status strip above the physical paper sheet (no borders)
-            Row(
+            // Subtle two-row status & studio strip above the physical paper sheet (no borders)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 22.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (autosaveStatus != AutosaveStatus.IDLE) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (autosaveStatus == AutosaveStatus.SAVING) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (autosaveStatus != AutosaveStatus.IDLE) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (autosaveStatus == AutosaveStatus.SAVING) {
+                                            colors.capsuleAccent
+                                        } else {
+                                            colors.inkMuted.copy(alpha = 0.7f)
+                                        }
+                                    )
+                            )
+                            BasicText(
+                                text = autosaveStatus.label,
+                                style = typography.controlLabel.copy(
+                                    color = if (autosaveStatus == AutosaveStatus.SAVING) {
                                         colors.capsuleAccent
                                     } else {
-                                        colors.inkMuted.copy(alpha = 0.7f)
+                                        colors.inkMuted
                                     }
                                 )
-                        )
-                        BasicText(
-                            text = autosaveStatus.label,
-                            style = typography.controlLabel.copy(
-                                color = if (autosaveStatus == AutosaveStatus.SAVING) {
-                                    colors.capsuleAccent
-                                } else {
-                                    colors.inkMuted
-                                }
                             )
-                        )
-                    }
-                    val fmtInteraction = remember { MutableInteractionSource() }
-                    BasicText(
-                        text = if (isFormattingToolbarVisible) "FMT" else "CLEAN",
-                        style = typography.controlLabel.copy(
-                            color = if (isFormattingToolbarVisible) colors.inkSecondary else colors.capsuleAccent
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable(
-                                interactionSource = fmtInteraction,
-                                indication = null,
-                                role = Role.Switch,
-                                onClick = { isFormattingToolbarVisible = !isFormattingToolbarVisible }
-                            )
-                            .padding(horizontal = 5.dp, vertical = 4.dp)
-                    )
-                    if (notesRepository != null && loadedNoteId != null) {
-                        val pinInteraction = remember { MutableInteractionSource() }
+                        }
+                        val fmtInteraction = remember { MutableInteractionSource() }
                         BasicText(
-                            text = if (isCurrentNoteNotificationPinned) "TRAY·ON" else "PIN·TRAY",
+                            text = if (isFormattingToolbarVisible) "FMT" else "CLEAN",
                             style = typography.controlLabel.copy(
-                                color = if (isCurrentNoteNotificationPinned) colors.capsuleAccent else colors.inkMuted
+                                color = if (isFormattingToolbarVisible) colors.inkSecondary else colors.capsuleAccent
                             ),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable(
-                                    interactionSource = pinInteraction,
+                                    interactionSource = fmtInteraction,
                                     indication = null,
                                     role = Role.Switch,
-                                    onClick = {
-                                        val id = loadedNoteId ?: return@clickable
-                                        scope.launch { notesRepository.toggleNotificationPin(id) }
-                                    }
+                                    onClick = { isFormattingToolbarVisible = !isFormattingToolbarVisible }
                                 )
-                                .padding(horizontal = 5.dp, vertical = 4.dp)
+                                .padding(horizontal = 4.dp, vertical = 3.dp)
                         )
+                        if (notesRepository != null && loadedNoteId != null) {
+                            val pinInteraction = remember { MutableInteractionSource() }
+                            BasicText(
+                                text = if (isCurrentNoteNotificationPinned) "TRAY·ON" else "PIN·TRAY",
+                                style = typography.controlLabel.copy(
+                                    color = if (isCurrentNoteNotificationPinned) colors.capsuleAccent else colors.inkMuted
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable(
+                                        interactionSource = pinInteraction,
+                                        indication = null,
+                                        role = Role.Switch,
+                                        onClick = {
+                                            val id = loadedNoteId ?: return@clickable
+                                            scope.launch { notesRepository.toggleNotificationPin(id) }
+                                        }
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 3.dp)
+                            )
+                        }
+                        if (notesRepository != null) {
+                            val newNoteInteraction = remember { MutableInteractionSource() }
+                            BasicText(
+                                text = "+ NEW",
+                                style = typography.controlLabel.copy(
+                                    color = colors.inkSecondary
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable(
+                                        interactionSource = newNoteInteraction,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = {
+                                            scope.launch {
+                                                val curId = loadedNoteId
+                                                if (curId != null) {
+                                                    val curSig = Triple(titleValue.text, subtitleValue.text, bodyDoc)
+                                                    if (curSig != lastSavedSignature) {
+                                                        autosaveStatus = AutosaveStatus.SAVING
+                                                        notesRepository.saveNoteContent(
+                                                            noteId = curId,
+                                                            title = titleValue.text,
+                                                            subtitle = subtitleValue.text,
+                                                            body = bodyDoc,
+                                                            cursorPosition = bodyValue.selection.end
+                                                        )
+                                                        lastSavedSignature = curSig
+                                                    }
+                                                }
+                                                val freshId = notesRepository.createBlankNote(
+                                                    defaultCategoryId = studioPreferences.defaultCategoryId
+                                                )
+                                                soundEngine?.playKeystroke(TypewriterSoundType.SAVE_TICK)
+                                                autosaveStatus = AutosaveStatus.SAVED
+                                                if (onNoteCreated != null) {
+                                                    onNoteCreated(freshId)
+                                                } else {
+                                                    titleValue = TextFieldValue("")
+                                                    subtitleValue = TextFieldValue("")
+                                                    bodyDoc = RichDocumentData()
+                                                    bodyValue = rebuildBodyField(RichDocumentData(), TextRange.Zero)
+                                                    activeField = EditorFieldId.BODY
+                                                    activeTypingStyles = emptySet()
+                                                    undoRedoManager.clear()
+                                                    syncHistoryFlags()
+                                                    lastLineByField.clear()
+                                                    lastEnterFeedGeneration = -1
+                                                    loadedNoteId = freshId
+                                                    lastSavedSignature = Triple("", "", RichDocumentData())
+                                                    hasHydratedDraft = true
+                                                    scrollState.scrollTo(0)
+                                                    editGeneration++
+                                                }
+                                            }
+                                        }
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 3.dp)
+                            )
+                        }
                     }
-                    if (notesRepository != null) {
-                        val newNoteInteraction = remember { MutableInteractionSource() }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val statsInteraction = remember { MutableInteractionSource() }
                         BasicText(
-                            text = "+ NEW",
-                            style = typography.controlLabel.copy(
-                                color = colors.inkSecondary
-                            ),
+                            text = "$wordCount W · $charCount C · ${writingStats.readingTimeLabel}",
+                            style = typography.numericValue.copy(color = colors.inkSecondary),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable(
-                                    interactionSource = newNoteInteraction,
+                                    interactionSource = statsInteraction,
                                     indication = null,
                                     role = Role.Button,
-                                    onClick = {
-                                        scope.launch {
-                                            val curId = loadedNoteId
-                                            if (curId != null) {
-                                                val curSig = Triple(titleValue.text, subtitleValue.text, bodyDoc)
-                                                if (curSig != lastSavedSignature) {
-                                                    autosaveStatus = AutosaveStatus.SAVING
-                                                    notesRepository.saveNoteContent(
-                                                        noteId = curId,
-                                                        title = titleValue.text,
-                                                        subtitle = subtitleValue.text,
-                                                        body = bodyDoc,
-                                                        cursorPosition = bodyValue.selection.end
-                                                    )
-                                                    lastSavedSignature = curSig
-                                                }
-                                            }
-                                            val freshId = notesRepository.createBlankNote(
-                                                defaultCategoryId = studioPreferences.defaultCategoryId
-                                            )
-                                            soundEngine?.playKeystroke(TypewriterSoundType.SAVE_TICK)
-                                            autosaveStatus = AutosaveStatus.SAVED
-                                            if (onNoteCreated != null) {
-                                                onNoteCreated(freshId)
-                                            } else {
-                                                titleValue = TextFieldValue("")
-                                                subtitleValue = TextFieldValue("")
-                                                bodyDoc = RichDocumentData()
-                                                bodyValue = rebuildBodyField(RichDocumentData(), TextRange.Zero)
-                                                activeField = EditorFieldId.BODY
-                                                activeTypingStyles = emptySet()
-                                                undoRedoManager.clear()
-                                                syncHistoryFlags()
-                                                lastLineByField.clear()
-                                                lastEnterFeedGeneration = -1
-                                                loadedNoteId = freshId
-                                                lastSavedSignature = Triple("", "", RichDocumentData())
-                                                hasHydratedDraft = true
-                                                scrollState.scrollTo(0)
-                                                editGeneration++
-                                            }
-                                        }
-                                    }
+                                    onClick = { isNoteStatsVisible = true }
                                 )
-                                .padding(horizontal = 5.dp, vertical = 4.dp)
+                                .semantics { contentDescription = "View note writing stats" }
+                                .padding(horizontal = 4.dp, vertical = 3.dp)
                         )
                     }
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val gardenInteraction = remember { MutableInteractionSource() }
-                    val isGardenActive = activeGardenMode != GardenMode.OFF
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (isGardenActive) colors.controlSelectedSurface else colors.controlSurface)
-                            .clickable(
-                                interactionSource = gardenInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = { isGardenSheetVisible = true }
-                            )
-                            .semantics { contentDescription = "Open Type Garden studio" },
-                        contentAlignment = Alignment.Center
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalFlorist,
-                            contentDescription = null,
-                            tint = if (isGardenActive) colors.onSelectedControlSurface else colors.onControlSurface,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+                        if (notesRepository != null) {
+                            val tplInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.controlSurface)
+                                    .clickable(
+                                        interactionSource = tplInteraction,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = { isTemplatePickerVisible = true }
+                                    )
+                                    .semantics { contentDescription = "New note from template" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Description,
+                                    contentDescription = null,
+                                    tint = colors.onControlSurface,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
 
-                    val envelopeInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(colors.controlSurface)
-                            .clickable(
-                                interactionSource = envelopeInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = {
-                                    val selectedBody = StoryCardConfig.resolveQuoteSelection(
-                                        fullBodyText = bodyDoc.text,
-                                        selectionStart = bodyValue.selection.start,
-                                        selectionEnd = bodyValue.selection.end
+                        if (notesRepository != null && loadedNoteId != null) {
+                            val favInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isCurrentNoteFavourite) colors.controlSelectedSurface else colors.controlSurface
                                     )
-                                    envelopeConfig = EnvelopeConfig(
-                                        paperStyleId = studioPreferences.paperStyleId,
-                                        fontPresetId = studioPreferences.fontPresetId,
-                                        inkColorId = studioPreferences.inkColorId,
-                                        title = titleValue.text,
-                                        messageText = selectedBody
+                                    .clickable(
+                                        interactionSource = favInteraction,
+                                        indication = null,
+                                        role = Role.Switch,
+                                        onClick = {
+                                            val id = loadedNoteId ?: return@clickable
+                                            scope.launch { notesRepository.toggleFavourite(id) }
+                                        }
                                     )
-                                }
-                            )
-                            .semantics { contentDescription = "Send as Envelope" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mail,
-                            contentDescription = null,
-                            tint = colors.onControlSurface,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+                                    .semantics {
+                                        contentDescription = if (isCurrentNoteFavourite) {
+                                            "Remove note from favourites"
+                                        } else {
+                                            "Mark note as favourite"
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isCurrentNoteFavourite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = null,
+                                    tint = if (isCurrentNoteFavourite) colors.capsuleAccent else colors.onControlSurface,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
 
-                    val printInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(colors.controlSurface)
-                            .clickable(
-                                interactionSource = printInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = {
-                                    printStudioConfig = PrintStudioConfig(
-                                        paperStyleId = studioPreferences.paperStyleId,
-                                        fontPresetId = studioPreferences.fontPresetId,
-                                        inkColorId = studioPreferences.inkColorId,
-                                        title = titleValue.text,
-                                        subtitle = subtitleValue.text,
-                                        bodyText = bodyDoc.text,
-                                        timestampMillis = observedActiveNote?.note?.updatedAt
-                                            ?: System.currentTimeMillis()
-                                    )
-                                }
-                            )
-                            .semantics { contentDescription = "Print or export PDF" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Print,
-                            contentDescription = null,
-                            tint = colors.onControlSurface,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-
-                    val cardInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(colors.controlSurface)
-                            .clickable(
-                                interactionSource = cardInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = {
-                                    val quote = StoryCardConfig.resolveQuoteSelection(
-                                        fullBodyText = bodyDoc.text,
-                                        selectionStart = bodyValue.selection.start,
-                                        selectionEnd = bodyValue.selection.end
-                                    )
-                                    storyCardConfig = StoryCardConfig(
-                                        paperStyleId = studioPreferences.paperStyleId,
-                                        fontPresetId = studioPreferences.fontPresetId,
-                                        inkColorId = studioPreferences.inkColorId,
-                                        title = titleValue.text,
-                                        quoteText = quote,
-                                        subtitle = subtitleValue.text,
-                                        dateStampEpochMs = observedActiveNote?.note?.updatedAt
-                                            ?: System.currentTimeMillis()
-                                    )
-                                }
-                            )
-                            .semantics { contentDescription = "Create Story Card" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Style,
-                            contentDescription = null,
-                            tint = colors.onControlSurface,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-
-                    val isTorchOn = localSettings.isTorchEnabledFor(colors.isDark)
-                    val torchInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (isTorchOn) colors.controlSelectedSurface else colors.controlSurface)
-                            .clickable(
-                                interactionSource = torchInteraction,
-                                indication = null,
-                                role = Role.Switch,
-                                onClick = {
-                                    val next = !isTorchOn
-                                    localSettings = localSettings.withTorchEnabledFor(colors.isDark, next)
-                                    scope.launch {
-                                        controlsDataStore.saveTorchLightEnabled(colors.isDark, next)
+                        val searchInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isInNoteSearchOpen) colors.controlSelectedSurface else colors.controlSurface
+                                )
+                                .clickable(
+                                    interactionSource = searchInteraction,
+                                    indication = null,
+                                    role = Role.Switch,
+                                    onClick = {
+                                        isInNoteSearchOpen = !isInNoteSearchOpen
+                                        if (!isInNoteSearchOpen) {
+                                            inNoteSearchQuery = ""
+                                            activeSearchMatchIndex = 0
+                                        }
                                     }
-                                }
+                                )
+                                .semantics { contentDescription = "Search inside note" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = if (isInNoteSearchOpen) colors.onSelectedControlSurface else colors.onControlSurface,
+                                modifier = Modifier.size(13.dp)
                             )
-                            .semantics {
-                                contentDescription = if (isTorchOn) "Turn torch light off" else "Turn torch light on"
-                            },
-                        contentAlignment = Alignment.Center
+                        }
+
+                        val signInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colors.controlSurface)
+                                .clickable(
+                                    interactionSource = signInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = { isSignaturePadVisible = true }
+                                )
+                                .semantics { contentDescription = "Open signature pad" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Draw,
+                                contentDescription = null,
+                                tint = colors.onControlSurface,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+
+                        val gardenInteraction = remember { MutableInteractionSource() }
+                        val isGardenActive = activeGardenMode != GardenMode.OFF
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (isGardenActive) colors.controlSelectedSurface else colors.controlSurface)
+                                .clickable(
+                                    interactionSource = gardenInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = { isGardenSheetVisible = true }
+                                )
+                                .semantics { contentDescription = "Open Type Garden studio" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFlorist,
+                                contentDescription = null,
+                                tint = if (isGardenActive) colors.onSelectedControlSurface else colors.onControlSurface,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+
+                        val envelopeInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colors.controlSurface)
+                                .clickable(
+                                    interactionSource = envelopeInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = {
+                                        val selectedBody = StoryCardConfig.resolveQuoteSelection(
+                                            fullBodyText = bodyDoc.text,
+                                            selectionStart = bodyValue.selection.start,
+                                            selectionEnd = bodyValue.selection.end
+                                        )
+                                        envelopeConfig = EnvelopeConfig(
+                                            paperStyleId = studioPreferences.paperStyleId,
+                                            fontPresetId = studioPreferences.fontPresetId,
+                                            inkColorId = studioPreferences.inkColorId,
+                                            title = titleValue.text,
+                                            messageText = selectedBody
+                                        )
+                                    }
+                                )
+                                .semantics { contentDescription = "Send as Envelope" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mail,
+                                contentDescription = null,
+                                tint = colors.onControlSurface,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+
+                        val printInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colors.controlSurface)
+                                .clickable(
+                                    interactionSource = printInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = {
+                                        printStudioConfig = PrintStudioConfig(
+                                            paperStyleId = studioPreferences.paperStyleId,
+                                            fontPresetId = studioPreferences.fontPresetId,
+                                            inkColorId = studioPreferences.inkColorId,
+                                            title = titleValue.text,
+                                            subtitle = subtitleValue.text,
+                                            bodyText = bodyDoc.text,
+                                            timestampMillis = observedActiveNote?.note?.updatedAt
+                                                ?: System.currentTimeMillis()
+                                        )
+                                    }
+                                )
+                                .semantics { contentDescription = "Print or export PDF" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Print,
+                                contentDescription = null,
+                                tint = colors.onControlSurface,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+
+                        val cardInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colors.controlSurface)
+                                .clickable(
+                                    interactionSource = cardInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = {
+                                        val quote = StoryCardConfig.resolveQuoteSelection(
+                                            fullBodyText = bodyDoc.text,
+                                            selectionStart = bodyValue.selection.start,
+                                            selectionEnd = bodyValue.selection.end
+                                        )
+                                        storyCardConfig = StoryCardConfig(
+                                            paperStyleId = studioPreferences.paperStyleId,
+                                            fontPresetId = studioPreferences.fontPresetId,
+                                            inkColorId = studioPreferences.inkColorId,
+                                            title = titleValue.text,
+                                            quoteText = quote,
+                                            subtitle = subtitleValue.text,
+                                            dateStampEpochMs = observedActiveNote?.note?.updatedAt
+                                                ?: System.currentTimeMillis()
+                                        )
+                                    }
+                                )
+                                .semantics { contentDescription = "Create Story Card" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Style,
+                                contentDescription = null,
+                                tint = colors.onControlSurface,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+
+                        val isTorchOn = localSettings.isTorchEnabledFor(colors.isDark)
+                        val torchInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (isTorchOn) colors.controlSelectedSurface else colors.controlSurface)
+                                .clickable(
+                                    interactionSource = torchInteraction,
+                                    indication = null,
+                                    role = Role.Switch,
+                                    onClick = {
+                                        val next = !isTorchOn
+                                        localSettings = localSettings.withTorchEnabledFor(colors.isDark, next)
+                                        scope.launch {
+                                            controlsDataStore.saveTorchLightEnabled(colors.isDark, next)
+                                        }
+                                    }
+                                )
+                                .semantics {
+                                    contentDescription = if (isTorchOn) "Turn torch light off" else "Turn torch light on"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isTorchOn) Icons.Rounded.Lightbulb else Icons.Outlined.Lightbulb,
+                                contentDescription = null,
+                                tint = if (isTorchOn) colors.capsuleAccent else colors.inkMuted,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (isInNoteSearchOpen) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colors.surfaceInset)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (isTorchOn) Icons.Rounded.Lightbulb else Icons.Outlined.Lightbulb,
+                            imageVector = Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = if (isTorchOn) colors.capsuleAccent else colors.inkMuted,
-                            modifier = Modifier.size(13.dp)
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(14.dp)
                         )
+                        BasicTextField(
+                            value = inNoteSearchQuery,
+                            onValueChange = {
+                                inNoteSearchQuery = it
+                                activeSearchMatchIndex = 0
+                            },
+                            textStyle = typography.body.copy(color = colors.inkPrimary),
+                            cursorBrush = SolidColor(colors.caretColor),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                if (inNoteSearchQuery.isEmpty()) {
+                                    BasicText(
+                                        text = "Find in note...",
+                                        style = typography.metadata.copy(color = colors.inkMuted)
+                                    )
+                                }
+                                inner()
+                            }
+                        )
+                        if (inNoteSearchQuery.isNotEmpty()) {
+                            BasicText(
+                                text = if (inNoteSearchMatches.isEmpty()) {
+                                    "0/0"
+                                } else {
+                                    "${clampedSearchMatchIndex + 1}/${inNoteSearchMatches.size}"
+                                },
+                                style = typography.numericValue.copy(color = colors.capsuleAccent)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = inNoteSearchMatches.isNotEmpty(), role = Role.Button) {
+                                    activeSearchMatchIndex = InNoteSearchEngine.previousMatchIndex(
+                                        clampedSearchMatchIndex,
+                                        inNoteSearchMatches.size
+                                    )
+                                }
+                                .semantics { contentDescription = "Previous search match" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = null,
+                                tint = if (inNoteSearchMatches.isNotEmpty()) colors.inkPrimary else colors.inkMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = inNoteSearchMatches.isNotEmpty(), role = Role.Button) {
+                                    activeSearchMatchIndex = InNoteSearchEngine.nextMatchIndex(
+                                        clampedSearchMatchIndex,
+                                        inNoteSearchMatches.size
+                                    )
+                                }
+                                .semantics { contentDescription = "Next search match" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = if (inNoteSearchMatches.isNotEmpty()) colors.inkPrimary else colors.inkMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    isInNoteSearchOpen = false
+                                    inNoteSearchQuery = ""
+                                    activeSearchMatchIndex = 0
+                                }
+                                .semantics { contentDescription = "Close in-note search" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
-
-                    BasicText(
-                        text = "$wordCount W · $charCount C",
-                        style = typography.numericValue.copy(color = colors.inkSecondary)
-                    )
                 }
             }
 
@@ -1130,10 +1435,14 @@ fun HomeEditorScreen(
                         }
                         val animatedPaperHeightDp by animateDpAsState(
                             targetValue = desiredPaperHeightDp,
-                            animationSpec = spring(
-                                dampingRatio = 0.90f,
-                                stiffness = 340f
-                            ),
+                            animationSpec = if (studioPreferences.reducedMotion) {
+                                tween(durationMillis = 80)
+                            } else {
+                                spring(
+                                    dampingRatio = 0.90f,
+                                    stiffness = 340f
+                                )
+                            },
                             label = "emergingPaperHeight"
                         )
                         val maxStageHeightPx = with(density) { maxStageHeightDp.toPx() }.coerceAtLeast(1f)
@@ -1183,6 +1492,7 @@ fun HomeEditorScreen(
                             },
                             scrollOffsetPxProvider = { scrollState.value.toFloat() },
                             paperStyle = activePaperStyle,
+                            reducedMotion = studioPreferences.reducedMotion,
                             modifier = Modifier
                                 .fillMaxWidth(TypewriterStudioCoordinates.PAPER_WIDTH_FRACTION)
                                 .widthIn(max = 396.dp)
@@ -1528,6 +1838,7 @@ fun HomeEditorScreen(
     envelopeConfig?.let { activeEnvelopeConfig ->
         EnvelopeStudioSheet(
             initialConfig = activeEnvelopeConfig,
+            reducedMotion = studioPreferences.reducedMotion,
             onDismiss = { envelopeConfig = null }
         )
     }
@@ -1540,6 +1851,64 @@ fun HomeEditorScreen(
             paperStyleId = studioPreferences.paperStyleId,
             onApplyModeToEditor = onSelectGardenMode,
             onDismiss = { isGardenSheetVisible = false }
+        )
+    }
+
+    if (isTemplatePickerVisible && notesRepository != null) {
+        TemplatePickerDialog(
+            onSelectTemplate = { template: NoteTemplate ->
+                scope.launch {
+                    val curId = loadedNoteId
+                    if (curId != null) {
+                        val curSig = Triple(titleValue.text, subtitleValue.text, bodyDoc)
+                        if (curSig != lastSavedSignature) {
+                            notesRepository.saveNoteContent(
+                                noteId = curId,
+                                title = titleValue.text,
+                                subtitle = subtitleValue.text,
+                                body = bodyDoc,
+                                cursorPosition = bodyValue.selection.end
+                            )
+                            lastSavedSignature = curSig
+                        }
+                    }
+                    val freshId = notesRepository.createNoteFromTemplate(
+                        template = template,
+                        defaultCategoryId = studioPreferences.defaultCategoryId
+                    )
+                    soundEngine?.playKeystroke(TypewriterSoundType.SAVE_TICK)
+                    autosaveStatus = AutosaveStatus.SAVED
+                    if (onNoteCreated != null) {
+                        onNoteCreated(freshId)
+                    } else {
+                        val doc = template.toRichDocument()
+                        titleValue = TextFieldValue(template.noteTitle, TextRange(template.noteTitle.length))
+                        subtitleValue = TextFieldValue(template.noteSubtitle, TextRange(template.noteSubtitle.length))
+                        bodyDoc = doc
+                        bodyValue = rebuildBodyField(doc, TextRange(doc.text.length))
+                        loadedNoteId = freshId
+                        lastSavedSignature = Triple(template.noteTitle, template.noteSubtitle, doc)
+                        hasHydratedDraft = true
+                        scrollState.scrollTo(0)
+                        editGeneration++
+                    }
+                }
+            },
+            onDismiss = { isTemplatePickerVisible = false }
+        )
+    }
+
+    if (isNoteStatsVisible) {
+        NoteStatsDialog(
+            noteTitle = titleValue.text,
+            stats = writingStats,
+            onDismiss = { isNoteStatsVisible = false }
+        )
+    }
+
+    if (isSignaturePadVisible) {
+        SignaturePadSheet(
+            onDismiss = { isSignaturePadVisible = false }
         )
     }
 }
@@ -1591,19 +1960,4 @@ private fun EditorialTextField(
             }
         }
     )
-}
-
-private fun countWords(text: String): Int {
-    if (text.isBlank()) return 0
-    var count = 0
-    var inWord = false
-    for (ch in text) {
-        if (ch.isWhitespace()) {
-            inWord = false
-        } else if (!inWord) {
-            inWord = true
-            count++
-        }
-    }
-    return count
 }

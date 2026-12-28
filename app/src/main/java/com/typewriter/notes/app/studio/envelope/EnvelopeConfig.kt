@@ -188,7 +188,8 @@ data class EnvelopeConfig(
     val receiverName: String = "",
     val title: String = "",
     val messageText: String = "",
-    val sealInitial: String = "T"
+    val sealInitial: String = "T",
+    val includeSignature: Boolean = false
 ) {
     fun sanitizedSealInitial(): String {
         val clean = sealInitial.trim()

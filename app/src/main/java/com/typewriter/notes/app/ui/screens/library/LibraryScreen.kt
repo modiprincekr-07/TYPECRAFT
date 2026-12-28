@@ -1,6 +1,9 @@
 package com.typewriter.notes.app.ui.screens.library
 
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,8 +35,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -66,20 +72,28 @@ import com.typewriter.notes.app.data.repository.LibraryQueryEngine
 import com.typewriter.notes.app.data.repository.LibraryQueryState
 import com.typewriter.notes.app.data.repository.LibraryQuickFilter
 import com.typewriter.notes.app.data.repository.LibrarySortOrder
+import com.typewriter.notes.app.data.repository.NoteExporter
 import com.typewriter.notes.app.data.repository.NotesRepository
 import com.typewriter.notes.app.studio.envelope.EnvelopeConfig
 import com.typewriter.notes.app.studio.garden.GardenMode
 import com.typewriter.notes.app.studio.print.PrintStudioConfig
+import com.typewriter.notes.app.studio.productivity.NoteTemplate
+import com.typewriter.notes.app.studio.productivity.WritingStats
 import com.typewriter.notes.app.studio.story.StoryCardConfig
 import com.typewriter.notes.app.ui.screens.studio.EnvelopeStudioSheet
+import com.typewriter.notes.app.ui.screens.studio.LibraryStatsDialog
 import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
+import com.typewriter.notes.app.ui.screens.studio.TemplatePickerDialog
 import com.typewriter.notes.app.ui.screens.studio.TypeGardenSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Page 2 (Swipe Right from Editor): Borderless Vintage Mechanical Notes Library with
@@ -92,6 +106,7 @@ fun LibraryScreen(
     studioPreferences: StudioPreferences = StudioPreferences(),
     onOpenNote: (Long) -> Unit = {},
     onCreateNewNote: () -> Unit = {},
+    onCreateFromTemplate: ((NoteTemplate) -> Unit)? = null,
     onHorizontalChildScrollChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -116,6 +131,56 @@ fun LibraryScreen(
     var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
     var envelopeConfig by remember { mutableStateOf<EnvelopeConfig?>(null) }
     var gardenTargetNote by remember { mutableStateOf<NoteWithRelations?>(null) }
+    var showTemplatePicker by remember { mutableStateOf(false) }
+    var showLibraryStats by remember { mutableStateOf(false) }
+    var pendingTxtExportItem by remember { mutableStateOf<NoteWithRelations?>(null) }
+    var pendingMdExportItem by remember { mutableStateOf<NoteWithRelations?>(null) }
+    var libraryFeedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(libraryFeedback) {
+        if (libraryFeedback != null) {
+            delay(2500L)
+            libraryFeedback = null
+        }
+    }
+
+    val exportTxtLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri: Uri? ->
+        val target = pendingTxtExportItem
+        pendingTxtExportItem = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            libraryFeedback = runCatching {
+                val txt = NoteExporter.toPlainText(target)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(txt.toByteArray(Charsets.UTF_8))
+                    } ?: error("Unable to open output stream")
+                }
+                "Saved .txt note"
+            }.getOrElse { err -> "Export failed: ${err.message ?: "IO error"}" }
+        }
+    }
+
+    val exportMdLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri: Uri? ->
+        val target = pendingMdExportItem
+        pendingMdExportItem = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            libraryFeedback = runCatching {
+                val md = NoteExporter.toMarkdown(target)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(md.toByteArray(Charsets.UTF_8))
+                    } ?: error("Unable to open output stream")
+                }
+                "Saved .md note"
+            }.getOrElse { err -> "Export failed: ${err.message ?: "IO error"}" }
+        }
+    }
 
     val quickFilterScroll = rememberScrollState()
     val categoryScroll = rememberScrollState()
@@ -171,6 +236,46 @@ fun LibraryScreen(
                         .size(34.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(colors.controlSurface)
+                        .clickable(role = Role.Button) {
+                            showLibraryStats = true
+                        }
+                        .semantics { contentDescription = "View archive writing stats" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = null,
+                        tint = colors.onControlSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                if (onCreateFromTemplate != null || notesRepository != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colors.controlSurface)
+                            .clickable(role = Role.Button) {
+                                showTemplatePicker = true
+                            }
+                            .semantics { contentDescription = "New note from template" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Description,
+                            contentDescription = null,
+                            tint = colors.onControlSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(colors.controlSurface)
                         .clickable(role = Role.Switch) {
                             queryState = queryState.copy(isGridLayout = !queryState.isGridLayout)
                         }
@@ -201,6 +306,7 @@ fun LibraryScreen(
                         .clip(RoundedCornerShape(9.dp))
                         .background(colors.controlSelectedSurface)
                         .clickable(role = Role.Button, onClick = onCreateNewNote)
+                        .semantics { contentDescription = "Create new note" }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -216,6 +322,21 @@ fun LibraryScreen(
                         style = typography.controlLabel.copy(color = colors.onSelectedControlSurface)
                     )
                 }
+            }
+        }
+
+        if (libraryFeedback != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.controlSelectedSurface)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                BasicText(
+                    text = libraryFeedback!!,
+                    style = typography.metadata.copy(color = colors.onSelectedControlSurface)
+                )
             }
         }
 
@@ -378,6 +499,22 @@ fun LibraryScreen(
                 selected = false,
                 onClick = { showLabelManager = true }
             )
+            if (queryState.quickFilter != LibraryQuickFilter.ALL ||
+                queryState.selectedCategoryId != null ||
+                queryState.selectedLabelIds.isNotEmpty()
+            ) {
+                VintageSelectChip(
+                    label = "CLEAR FILTERS",
+                    selected = true,
+                    onClick = {
+                        queryState = queryState.copy(
+                            quickFilter = LibraryQuickFilter.ALL,
+                            selectedCategoryId = null,
+                            selectedLabelIds = emptySet()
+                        )
+                    }
+                )
+            }
         }
 
         if (displayedNotes.isEmpty()) {
@@ -424,6 +561,11 @@ fun LibraryScreen(
                                 onOpenNote(item.note.id)
                             }
                         },
+                        onToggleFavourite = {
+                            if (notesRepository != null && !item.note.isTrashed) {
+                                scope.launch { notesRepository.toggleFavourite(item.note.id) }
+                            }
+                        },
                         onMoreClick = { actionTargetNoteId = item.note.id }
                     )
                 }
@@ -444,6 +586,11 @@ fun LibraryScreen(
                                 actionTargetNoteId = item.note.id
                             } else {
                                 onOpenNote(item.note.id)
+                            }
+                        },
+                        onToggleFavourite = {
+                            if (notesRepository != null && !item.note.isTrashed) {
+                                scope.launch { notesRepository.toggleFavourite(item.note.id) }
                             }
                         },
                         onMoreClick = { actionTargetNoteId = item.note.id }
@@ -486,6 +633,18 @@ fun LibraryScreen(
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 context.startActivity(Intent.createChooser(sendIntent, "Share Note"))
+            },
+            onExportTxt = {
+                pendingTxtExportItem = actionTargetItem
+                exportTxtLauncher.launch(
+                    NoteExporter.suggestedFileName(actionTargetItem.note.title, "txt")
+                )
+            },
+            onExportMarkdown = {
+                pendingMdExportItem = actionTargetItem
+                exportMdLauncher.launch(
+                    NoteExporter.suggestedFileName(actionTargetItem.note.title, "md")
+                )
             },
             onCreateStoryCard = {
                 val note = actionTargetItem.note
@@ -613,6 +772,7 @@ fun LibraryScreen(
     envelopeConfig?.let { activeEnvelopeConfig ->
         EnvelopeStudioSheet(
             initialConfig = activeEnvelopeConfig,
+            reducedMotion = studioPreferences.reducedMotion,
             onDismiss = { envelopeConfig = null }
         )
     }
@@ -626,6 +786,33 @@ fun LibraryScreen(
             onDismiss = { gardenTargetNote = null }
         )
     }
+
+    if (showTemplatePicker) {
+        TemplatePickerDialog(
+            onSelectTemplate = { template ->
+                if (onCreateFromTemplate != null) {
+                    onCreateFromTemplate(template)
+                } else if (notesRepository != null) {
+                    scope.launch {
+                        val id = notesRepository.createNoteFromTemplate(
+                            template = template,
+                            defaultCategoryId = studioPreferences.defaultCategoryId
+                        )
+                        onOpenNote(id)
+                    }
+                }
+            },
+            onDismiss = { showTemplatePicker = false }
+        )
+    }
+
+    if (showLibraryStats) {
+        val summary = remember(allNotes) { WritingStats.summarizeLibrary(allNotes) }
+        LibraryStatsDialog(
+            summary = summary,
+            onDismiss = { showLibraryStats = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -635,6 +822,7 @@ private fun VintageNoteCard(
     isActiveInEditor: Boolean,
     compactGrid: Boolean,
     onTap: () -> Unit,
+    onToggleFavourite: () -> Unit,
     onMoreClick: () -> Unit
 ) {
     val colors = TypecraftTheme.colors
@@ -731,6 +919,30 @@ private fun VintageNoteCard(
                     BasicText(
                         text = timestampText,
                         style = typography.numericValue.copy(color = colors.inkMuted)
+                    )
+                }
+            }
+
+            if (!note.isTrashed) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Switch, onClick = onToggleFavourite)
+                        .semantics {
+                            contentDescription = if (note.isFavourite) {
+                                "Remove from favourites"
+                            } else {
+                                "Mark as favourite"
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (note.isFavourite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                        contentDescription = null,
+                        tint = if (note.isFavourite) colors.capsuleAccent else colors.inkMuted,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }

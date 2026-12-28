@@ -20,6 +20,7 @@ import com.typewriter.notes.app.data.repository.SettingsRepository
 import com.typewriter.notes.app.engine.audio.TypewriterSoundEngine
 import com.typewriter.notes.app.notifications.PinnedNoteNotificationManager
 import com.typewriter.notes.app.notifications.PinnedNoteWatchdogWorker
+import com.typewriter.notes.app.studio.productivity.OccasionReminderManager
 import com.typewriter.notes.app.ui.theme.ThemeManager
 import com.typewriter.notes.app.update.UpdateCheckResult
 import com.typewriter.notes.app.update.UpdateChecker
@@ -175,6 +176,7 @@ class TypecraftApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         PinnedNoteNotificationManager.ensureChannel(this)
+        OccasionReminderManager.ensureChannel(this)
         // Warm up synthesized mechanical SoundPool samples asynchronously
         soundEngine
 
@@ -183,6 +185,9 @@ class TypecraftApplication : Application() {
             applicationScope.launch {
                 runCatching {
                     notesRepository.restoreAllPinnedNotifications(allowForegroundStart = false)
+                }
+                runCatching {
+                    OccasionReminderManager.syncScheduleFromStore(applicationContext)
                 }
             }
         }

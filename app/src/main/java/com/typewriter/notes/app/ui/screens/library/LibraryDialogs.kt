@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
@@ -102,6 +103,8 @@ internal fun VintageNoteActionsDialog(
     onToggleLabel: (Long) -> Unit,
     onDuplicate: () -> Unit,
     onShare: () -> Unit,
+    onExportTxt: () -> Unit = {},
+    onExportMarkdown: () -> Unit = {},
     onCreateStoryCard: () -> Unit = {},
     onPrintPdf: () -> Unit = {},
     onSendEnvelope: () -> Unit = {},
@@ -181,6 +184,22 @@ internal fun VintageNoteActionsDialog(
                     label = "Share Plain Text",
                     onClick = {
                         onShare()
+                        onDismiss()
+                    }
+                )
+                ActionRowItem(
+                    icon = Icons.Rounded.SaveAlt,
+                    label = "Export as .txt",
+                    onClick = {
+                        onExportTxt()
+                        onDismiss()
+                    }
+                )
+                ActionRowItem(
+                    icon = Icons.Rounded.SaveAlt,
+                    label = "Export as .md (Markdown)",
+                    onClick = {
+                        onExportMarkdown()
                         onDismiss()
                     }
                 )

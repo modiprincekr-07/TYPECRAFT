@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.productivity.SignatureStorage
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
 import com.typewriter.notes.app.studio.story.StoryAspectRatio
 import com.typewriter.notes.app.studio.story.StoryCardConfig
@@ -92,6 +94,11 @@ fun StoryCardSheet(
     var config by remember(initialConfig) { mutableStateOf(initialConfig) }
     var isExporting by remember { mutableStateOf(false) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var showSignaturePad by remember { mutableStateOf(false) }
+    var signatureRevision by remember { mutableIntStateOf(0) }
+    var hasSignature by remember(signatureRevision) {
+        mutableStateOf(SignatureStorage.hasSavedSignature(context))
+    }
 
     LaunchedEffect(feedbackMessage) {
         if (feedbackMessage != null) {
@@ -103,8 +110,7 @@ fun StoryCardSheet(
     val staticPalette = remember(themeMode) { paletteFor(themeMode) }
     val previewBitmap by produceState<Bitmap?>(
         initialValue = null,
-        key1 = config,
-        key2 = staticPalette
+        keys = arrayOf(config, staticPalette, signatureRevision)
     ) {
         value = withContext(Dispatchers.Default) {
             StoryCardRenderer.renderToBitmap(
@@ -348,6 +354,22 @@ fun StoryCardSheet(
                         selected = config.showWatermark,
                         onClick = { config = config.copy(showWatermark = !config.showWatermark) }
                     )
+                    StoryPillChip(
+                        label = if (config.includeSignature && hasSignature) "Signature ✓" else "Signature",
+                        selected = config.includeSignature && hasSignature,
+                        onClick = {
+                            if (hasSignature) {
+                                config = config.copy(includeSignature = !config.includeSignature)
+                            } else {
+                                showSignaturePad = true
+                            }
+                        }
+                    )
+                    StoryPillChip(
+                        label = if (hasSignature) "Edit Sign" else "Draw Sign",
+                        selected = false,
+                        onClick = { showSignaturePad = true }
+                    )
                 }
             }
 
@@ -473,6 +495,17 @@ fun StoryCardSheet(
                     )
                 }
             }
+        }
+
+        if (showSignaturePad) {
+            SignaturePadSheet(
+                onSignatureSaved = { saved ->
+                    signatureRevision++
+                    hasSignature = saved
+                    config = config.copy(includeSignature = saved)
+                },
+                onDismiss = { showSignaturePad = false }
+            )
         }
     }
 }

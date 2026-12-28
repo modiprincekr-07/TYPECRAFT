@@ -5,6 +5,12 @@ import com.typewriter.notes.app.engine.editor.HeadingLevel
 import com.typewriter.notes.app.engine.editor.InlineStyleType
 import com.typewriter.notes.app.engine.editor.RichDocumentData
 import com.typewriter.notes.app.engine.editor.RichInlineSpan
+import java.io.BufferedOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /**
  * Formats single notes into clean `.txt` or standard `.md` (Markdown) representations.
@@ -39,7 +45,12 @@ object NoteExporter {
 
     fun toMarkdown(item: NoteWithRelations): String = buildString {
         val note = item.note
-        val doc = note.toRichDocument()
+        val rawDoc = note.toRichDocument()
+        val doc = if (rawDoc.text.isEmpty() && note.contentPlain.isNotEmpty()) {
+            RichDocumentData(text = note.contentPlain)
+        } else {
+            rawDoc
+        }
         val title = note.title.trim()
         val subtitle = note.subtitle.trim()
 
@@ -160,5 +171,59 @@ object NoteExporter {
             .take(40)
             .ifEmpty { "typecraft-note" }
         return "$base.$extension"
+    }
+}
+
+/**
+ * Pure-Kotlin ZIP archive exporter & reader built on `java.util.zip` bundling
+ * the full JSON backup alongside individual Markdown files for every note.
+ */
+object BackupZipExporter {
+
+    const val BACKUP_JSON_ENTRY = "backup.json"
+    const val NOTES_FOLDER = "notes/"
+
+    fun writeZipBackup(
+        outputStream: OutputStream,
+        backupJson: String,
+        notes: List<NoteWithRelations>
+    ) {
+        val usedEntryNames = HashSet<String>(notes.size + 2)
+        ZipOutputStream(BufferedOutputStream(outputStream)).use { zip ->
+            zip.putNextEntry(ZipEntry(BACKUP_JSON_ENTRY))
+            zip.write(backupJson.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            for (item in notes) {
+                val baseName = NoteExporter.suggestedFileName(item.note.title, "md")
+                var entryName = "$NOTES_FOLDER$baseName"
+                if (!usedEntryNames.add(entryName)) {
+                    val stem = baseName.removeSuffix(".md")
+                    entryName = "$NOTES_FOLDER${stem}-${item.note.id}.md"
+                    var suffix = 2
+                    while (!usedEntryNames.add(entryName)) {
+                        entryName = "$NOTES_FOLDER${stem}-${item.note.id}-$suffix.md"
+                        suffix++
+                    }
+                }
+                zip.putNextEntry(ZipEntry(entryName))
+                zip.write(NoteExporter.toMarkdown(item).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+    }
+
+    fun extractBackupJsonFromZip(inputStream: InputStream): String? {
+        ZipInputStream(inputStream).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory && entry.name.equals(BACKUP_JSON_ENTRY, ignoreCase = true)) {
+                    return zip.readBytes().toString(Charsets.UTF_8)
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        return null
     }
 }

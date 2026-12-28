@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.PowerManager
 import androidx.core.os.UserManagerCompat
 import com.typewriter.notes.app.TypecraftApplication
+import com.typewriter.notes.app.studio.productivity.OccasionReminderManager
 import kotlinx.coroutines.launch
 
 /**
@@ -34,6 +35,9 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 runCatching {
                     app.notesRepository.restoreAllPinnedNotifications(allowForegroundStart = false)
+                }
+                runCatching {
+                    OccasionReminderManager.syncScheduleFromStore(context.applicationContext)
                 }
             } finally {
                 pendingResult.finish()

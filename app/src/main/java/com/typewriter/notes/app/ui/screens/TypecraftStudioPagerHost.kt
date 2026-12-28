@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -214,10 +215,14 @@ fun TypecraftStudioPagerHost(
     val pagerFlingBehavior = PagerDefaults.flingBehavior(
         state = pagerState,
         pagerSnapDistance = PagerSnapDistance.atMost(1),
-        snapAnimationSpec = spring(
-            dampingRatio = 0.95f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        snapAnimationSpec = if (studioPreferences.reducedMotion) {
+            tween(durationMillis = 120)
+        } else {
+            spring(
+                dampingRatio = 0.95f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        },
         snapPositionalThreshold = 0.36f
     )
 
@@ -313,6 +318,16 @@ fun TypecraftStudioPagerHost(
                                 onCreateNewNote = {
                                     scope.launch {
                                         val newId = notesRepository.createBlankNote(
+                                            defaultCategoryId = studioPreferences.defaultCategoryId
+                                        )
+                                        activeNoteId = newId
+                                        pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
+                                    }
+                                },
+                                onCreateFromTemplate = { template ->
+                                    scope.launch {
+                                        val newId = notesRepository.createNoteFromTemplate(
+                                            template = template,
                                             defaultCategoryId = studioPreferences.defaultCategoryId
                                         )
                                         activeNoteId = newId

@@ -17,7 +17,8 @@ data class BackupPayload(
 data class BackupImportResult(
     val notesImported: Int,
     val categoriesImported: Int,
-    val labelsImported: Int
+    val labelsImported: Int,
+    val notesSkipped: Int = 0
 )
 
 /**
@@ -25,6 +26,8 @@ data class BackupImportResult(
  * (notes, categories, labels, and note-label relations).
  */
 object BackupSerializer {
+
+    const val SUPPORTED_BACKUP_VERSION = 1
 
     fun serialize(
         notes: List<NoteEntity>,
@@ -90,8 +93,19 @@ object BackupSerializer {
     }
 
     fun deserialize(rawJson: String): BackupPayload {
+        if (rawJson.isBlank()) {
+            throw IllegalArgumentException("Backup file is empty")
+        }
         val root = parseJsonObject(rawJson)
-        val version = (root["version"] as? Number)?.toInt() ?: 1
+        val versionNum = root["version"] as? Number
+            ?: throw IllegalArgumentException("Backup missing 'version' field")
+        val version = versionNum.toInt()
+        if (version < 1 || version > SUPPORTED_BACKUP_VERSION) {
+            throw IllegalArgumentException("Unsupported backup version: $version")
+        }
+        if (root["notes"] !is List<*>) {
+            throw IllegalArgumentException("Backup missing 'notes' array")
+        }
         val exportedAt = (root["exportedAt"] as? Number)?.toLong() ?: 0L
 
         val categories = (root["categories"] as? List<*>).orEmpty().mapNotNull { entry ->
@@ -160,7 +174,10 @@ object BackupSerializer {
     internal fun parseJsonObject(rawJson: String): Map<String, Any?> =
         JsonReader(rawJson.trim()).parseObject()
 
-    private fun appendJsonString(sb: StringBuilder, value: String) {
+    internal fun parseJsonArray(rawJson: String): List<Any?> =
+        JsonReader(rawJson.trim()).parseTopLevelArray()
+
+    internal fun appendJsonString(sb: StringBuilder, value: String) {
         sb.append('"')
         for (ch in value) {
             when (ch) {
@@ -213,6 +230,11 @@ object BackupSerializer {
                 }
             }
             throw IllegalArgumentException("Unterminated object")
+        }
+
+        fun parseTopLevelArray(): List<Any?> {
+            skipWhitespace()
+            return parseArray()
         }
 
         private fun parseArray(): List<Any?> {
