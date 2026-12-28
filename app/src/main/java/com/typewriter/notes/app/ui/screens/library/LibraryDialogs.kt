@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.PushPin
@@ -102,6 +103,7 @@ internal fun VintageNoteActionsDialog(
     onShare: () -> Unit,
     onCreateStoryCard: () -> Unit = {},
     onPrintPdf: () -> Unit = {},
+    onSendEnvelope: () -> Unit = {},
     onToggleArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
     onRestore: () -> Unit,
@@ -195,6 +197,15 @@ internal fun VintageNoteActionsDialog(
                     accent = true,
                     onClick = {
                         onPrintPdf()
+                        onDismiss()
+                    }
+                )
+                ActionRowItem(
+                    icon = Icons.Rounded.Mail,
+                    label = "Send as Envelope",
+                    accent = true,
+                    onClick = {
+                        onSendEnvelope()
                         onDismiss()
                     }
                 )

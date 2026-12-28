@@ -67,8 +67,10 @@ import com.typewriter.notes.app.data.repository.LibraryQueryState
 import com.typewriter.notes.app.data.repository.LibraryQuickFilter
 import com.typewriter.notes.app.data.repository.LibrarySortOrder
 import com.typewriter.notes.app.data.repository.NotesRepository
+import com.typewriter.notes.app.studio.envelope.EnvelopeConfig
 import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.story.StoryCardConfig
+import com.typewriter.notes.app.ui.screens.studio.EnvelopeStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
@@ -110,6 +112,7 @@ fun LibraryScreen(
     var showLabelManager by remember { mutableStateOf(false) }
     var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
     var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
+    var envelopeConfig by remember { mutableStateOf<EnvelopeConfig?>(null) }
 
     val quickFilterScroll = rememberScrollState()
     val categoryScroll = rememberScrollState()
@@ -505,6 +508,16 @@ fun LibraryScreen(
                     timestampMillis = note.updatedAt
                 )
             },
+            onSendEnvelope = {
+                val note = actionTargetItem.note
+                envelopeConfig = EnvelopeConfig(
+                    paperStyleId = studioPreferences.paperStyleId,
+                    fontPresetId = studioPreferences.fontPresetId,
+                    inkColorId = studioPreferences.inkColorId,
+                    title = note.title,
+                    messageText = note.contentPlain.trim()
+                )
+            },
             onToggleArchive = {
                 scope.launch {
                     notesRepository.setArchived(
@@ -588,6 +601,13 @@ fun LibraryScreen(
         PrintStudioSheet(
             initialConfig = activePrintConfig,
             onDismiss = { printStudioConfig = null }
+        )
+    }
+
+    envelopeConfig?.let { activeEnvelopeConfig ->
+        EnvelopeStudioSheet(
+            initialConfig = activeEnvelopeConfig,
+            onDismiss = { envelopeConfig = null }
         )
     }
 }

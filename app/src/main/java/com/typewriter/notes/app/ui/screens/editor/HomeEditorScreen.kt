@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
@@ -103,6 +104,7 @@ import com.typewriter.notes.app.engine.editor.TypewriterInputEvent
 import com.typewriter.notes.app.engine.editor.UndoRedoManager
 import com.typewriter.notes.app.engine.physics.MechanicalTuningParams
 import com.typewriter.notes.app.engine.physics.rememberMechanicalPhysicsEngine
+import com.typewriter.notes.app.studio.envelope.EnvelopeConfig
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.story.StoryCardConfig
@@ -115,6 +117,7 @@ import com.typewriter.notes.app.ui.components.StudioControlsBottomSheet
 import com.typewriter.notes.app.ui.components.TypewriterMachineDeck
 import com.typewriter.notes.app.ui.components.TypewriterStudioCoordinates
 import com.typewriter.notes.app.ui.components.VintageFormattingToolbar
+import com.typewriter.notes.app.ui.screens.studio.EnvelopeStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
@@ -200,6 +203,7 @@ fun HomeEditorScreen(
     var isStudioSheetVisible by rememberSaveable { mutableStateOf(false) }
     var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
     var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
+    var envelopeConfig by remember { mutableStateOf<EnvelopeConfig?>(null) }
 
     LaunchedEffect(persistedSettings) {
         localSettings = persistedSettings
@@ -917,6 +921,42 @@ fun HomeEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val envelopeInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.controlSurface)
+                            .clickable(
+                                interactionSource = envelopeInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    val selectedBody = StoryCardConfig.resolveQuoteSelection(
+                                        fullBodyText = bodyDoc.text,
+                                        selectionStart = bodyValue.selection.start,
+                                        selectionEnd = bodyValue.selection.end
+                                    )
+                                    envelopeConfig = EnvelopeConfig(
+                                        paperStyleId = studioPreferences.paperStyleId,
+                                        fontPresetId = studioPreferences.fontPresetId,
+                                        inkColorId = studioPreferences.inkColorId,
+                                        title = titleValue.text,
+                                        messageText = selectedBody
+                                    )
+                                }
+                            )
+                            .semantics { contentDescription = "Send as Envelope" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mail,
+                            contentDescription = null,
+                            tint = colors.onControlSurface,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+
                     val printInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
@@ -1443,6 +1483,13 @@ fun HomeEditorScreen(
         PrintStudioSheet(
             initialConfig = activePrintConfig,
             onDismiss = { printStudioConfig = null }
+        )
+    }
+
+    envelopeConfig?.let { activeEnvelopeConfig ->
+        EnvelopeStudioSheet(
+            initialConfig = activeEnvelopeConfig,
+            onDismiss = { envelopeConfig = null }
         )
     }
 }
