@@ -129,7 +129,7 @@ fun LibraryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
@@ -239,16 +239,22 @@ fun LibraryScreen(
                 }
             )
             if (queryState.searchQuery.isNotEmpty()) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Clear search",
-                    tint = colors.inkSecondary,
+                Box(
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
                         .clickable(role = Role.Button) {
                             queryState = queryState.copy(searchQuery = "")
-                        }
-                )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
 

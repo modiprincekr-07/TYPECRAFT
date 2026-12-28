@@ -204,7 +204,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -354,10 +354,10 @@ fun SettingsScreen(
                             scope.launch { settingsRepository?.setSoundVolume(nextVol) }
                         },
                         onReset = {
-                            scope.launch { settingsRepository?.setSoundVolume(0.75f) }
+                            scope.launch { settingsRepository?.setSoundVolume(0.88f) }
                         },
                         labelOverride = "SOUND VOLUME",
-                        defaultValueOverride = 0.75f,
+                        defaultValueOverride = 0.88f,
                         hapticsEnabled = studioPreferences.hapticsEnabled
                     )
                 }

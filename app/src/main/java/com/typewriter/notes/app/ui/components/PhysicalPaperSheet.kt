@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.typewriter.notes.app.studio.paper.PaperStyle
+import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -146,13 +148,15 @@ fun PhysicalPaperSheet(
     topOverhangFractionProvider: () -> Float = { 0f },
     hasTopScrollSegmentProvider: () -> Boolean = { false },
     scrollOffsetPxProvider: () -> Float = { 0f },
+    paperStyle: PaperStyle? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = TypecraftTheme.colors
+    val resolvedStyle = paperStyle ?: PaperStyleRegistry.defaultForPalette(colors)
     val density = LocalDensity.current
     val topCornerPx = with(density) { 14.dp.toPx() }
     val bottomCornerPx = with(density) { 3.dp.toPx() }
-    val deckleAmpPx = with(density) { 1.15.dp.toPx() }
+    val deckleAmpPx = with(density) { resolvedStyle.deckleAmplitudeDp.dp.toPx() }
     val foldSizePx = with(density) { 16.dp.toPx() }
     val curlSagDipPx = with(density) { 28.dp.toPx() }
     val curlSideInsetPx = with(density) { 12.dp.toPx() }
@@ -257,7 +261,7 @@ fun PhysicalPaperSheet(
             .clip(paperShape)
             .background(
                 brush = Brush.verticalGradient(
-                    colors = listOf(colors.paperSheetPrimary, colors.paperSheetSecondary)
+                    colors = listOf(resolvedStyle.paperPrimary, resolvedStyle.paperSecondary)
                 )
             )
             .drawWithCache {
@@ -265,12 +269,12 @@ fun PhysicalPaperSheet(
                 val h = size.height
 
                 val leftEdgeSheen = Brush.horizontalGradient(
-                    colors = listOf(colors.paperSheetEdgeHighlight, Color.Transparent),
+                    colors = listOf(resolvedStyle.edgeHighlight, Color.Transparent),
                     startX = 0f,
                     endX = 5.dp.toPx().coerceAtMost(w * 0.08f)
                 )
                 val rightEdgeShadow = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.30f else 0.14f)),
+                    colors = listOf(Color.Transparent, resolvedStyle.edgeShadow.copy(alpha = if (colors.isDark) 0.30f else 0.14f)),
                     startX = (w - 7.dp.toPx()).coerceAtLeast(0f),
                     endX = w
                 )
@@ -278,7 +282,7 @@ fun PhysicalPaperSheet(
                     colors = listOf(
                         Color.Transparent,
                         Color.Transparent,
-                        colors.paperSheetEdgeShadow.copy(alpha = if (colors.isDark) 0.40f else 0.15f)
+                        resolvedStyle.edgeShadow.copy(alpha = if (colors.isDark) 0.40f else 0.15f)
                     ),
                     center = Offset(w * 0.5f, h * 0.55f),
                     radius = maxOf(w, h) * 0.78f
@@ -287,31 +291,35 @@ fun PhysicalPaperSheet(
                     moveTo(topCornerPx, 0.8f)
                     lineTo((w - foldSizePx).coerceAtLeast(topCornerPx), 0.8f)
                 }
-                val ruledStepPx = 22.dp.toPx().coerceAtLeast(16f)
+                val ruledStepPx = resolvedStyle.ruledLineSpacingDp.dp.toPx().coerceAtLeast(16f)
                 val ruledInsetPx = 18.dp.toPx().coerceAtMost(w * 0.14f)
                 val ruledLinesPath = Path().apply {
-                    var ly = 28.dp.toPx()
-                    val endLimit = (h - 14.dp.toPx()).coerceAtLeast(ly)
-                    while (ly < endLimit) {
-                        moveTo(ruledInsetPx, ly)
-                        lineTo((w - ruledInsetPx).coerceAtLeast(ruledInsetPx), ly)
-                        ly += ruledStepPx
+                    if (resolvedStyle.ruledLinesEnabled) {
+                        var ly = 28.dp.toPx()
+                        val endLimit = (h - 14.dp.toPx()).coerceAtLeast(ly)
+                        while (ly < endLimit) {
+                            moveTo(ruledInsetPx, ly)
+                            lineTo((w - ruledInsetPx).coerceAtLeast(ruledInsetPx), ly)
+                            ly += ruledStepPx
+                        }
                     }
                 }
-                val ruledColor = colors.paperInkSecondary.copy(alpha = if (colors.isDark) 0.065f else 0.048f)
+                val ruledColor = resolvedStyle.ruledLineColor
 
                 onDrawBehind {
                     drawRect(brush = leftEdgeSheen)
                     drawRect(brush = rightEdgeShadow)
                     drawRect(brush = edgeAgeVignette)
-                    drawPath(
-                        path = ruledLinesPath,
-                        color = ruledColor,
-                        style = Stroke(width = 0.65.dp.toPx())
-                    )
+                    if (resolvedStyle.ruledLinesEnabled) {
+                        drawPath(
+                            path = ruledLinesPath,
+                            color = ruledColor,
+                            style = Stroke(width = 0.65.dp.toPx())
+                        )
+                    }
                     drawPath(
                         path = topThicknessLine,
-                        color = colors.paperSheetEdgeHighlight,
+                        color = resolvedStyle.edgeHighlight,
                         style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
@@ -388,7 +396,10 @@ fun PhysicalPaperSheet(
                 }
             }
     ) {
-        PaperGrainOverlay()
+        PaperGrainOverlay(
+            grainColor = resolvedStyle.grainColor,
+            grainAlpha = resolvedStyle.grainAlpha
+        )
         content()
     }
 }

@@ -43,12 +43,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.typewriter.notes.app.engine.haptics.TypewriterHapticEvent
-import com.typewriter.notes.app.engine.haptics.rememberTypewriterHapticEngine
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.typewriter.notes.app.data.local.EditorControlParam
 import com.typewriter.notes.app.data.local.EditorControlSettings
+import com.typewriter.notes.app.engine.haptics.TypewriterHapticEvent
+import com.typewriter.notes.app.engine.haptics.rememberTypewriterHapticEngine
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import java.util.Locale
 import kotlin.math.abs
@@ -77,7 +75,6 @@ fun MechanicalParameterSlider(
     val isDefault = abs(value - effectiveDefault) < 0.005f
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnDragActiveChange by rememberUpdatedState(onDragActiveChange)
-    val latestValue by rememberUpdatedState(value)
 
     val fraction = ((value - param.min) / (param.max - param.min)).coerceIn(0f, 1f)
     val formattedValue = remember(value) {
@@ -168,11 +165,8 @@ fun MechanicalParameterSlider(
                                 val change = event.changes.firstOrNull { it.id == activePointerId }
                                     ?: event.changes.firstOrNull()
                                 if (change == null || !change.pressed) break
-                                val deltaX = change.position.x - change.previousPosition.x
-                                if (deltaX != 0f) {
-                                    val currentFraction =
-                                        ((latestValue - param.min) / (param.max - param.min)).coerceIn(0f, 1f)
-                                    val nextFraction = (currentFraction + deltaX / width).coerceIn(0f, 1f)
+                                if (change.position.x != change.previousPosition.x) {
+                                    val nextFraction = (change.position.x / width).coerceIn(0f, 1f)
                                     val mapped = param.min + nextFraction * (param.max - param.min)
                                     latestOnValueChange(param.clamp(mapped))
                                 }

@@ -145,6 +145,13 @@ fun TypecraftStudioPagerHost(
         pagerState.animateScrollToPage(TypecraftPage.TYPE.index)
     }
 
+    LaunchedEffect(pagerState.targetPage) {
+        if (pagerState.targetPage != TypecraftPage.TYPE.index) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
+
     LaunchedEffect(pagerState.settledPage, activeNoteId) {
         if (pagerState.settledPage != TypecraftPage.TYPE.index) {
             focusManager.clearFocus()
@@ -231,6 +238,10 @@ fun TypecraftStudioPagerHost(
                 currentPage = pagerState.currentPage,
                 themeMode = themeMode,
                 onSelectPage = { targetPage ->
+                    if (targetPage != TypecraftPage.TYPE) {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    }
                     scope.launch {
                         pagerState.animateScrollToPage(targetPage.index)
                     }

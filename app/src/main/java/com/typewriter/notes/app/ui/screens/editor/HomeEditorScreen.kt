@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -168,6 +169,7 @@ fun HomeEditorScreen(
     val viewConfiguration = LocalViewConfiguration.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val bodyFocusRequester = remember { FocusRequester() }
+    val subtitleFocusRequester = remember { FocusRequester() }
 
     val persistedSettings by controlsDataStore.settingsFlow.collectAsStateWithLifecycle(
         initialValue = EditorControlSettings()
@@ -235,6 +237,10 @@ fun HomeEditorScreen(
     var canRedo by remember { mutableStateOf(false) }
     val lastLineByField = remember { mutableMapOf<EditorFieldId, Int>() }
     var editGeneration by remember { mutableIntStateOf(0) }
+    var lastEnterFeedGeneration by remember { mutableIntStateOf(-1) }
+    var lastTrackedEditGeneration by remember { mutableIntStateOf(-1) }
+    var lastStageMaxHeightPx by remember { mutableIntStateOf(0) }
+    val scrollState = rememberScrollState()
 
     fun syncHistoryFlags() {
         canUndo = undoRedoManager.canUndo
@@ -347,10 +353,12 @@ fun HomeEditorScreen(
                     undoRedoManager.clear()
                     syncHistoryFlags()
                     lastLineByField.clear()
+                    lastEnterFeedGeneration = -1
                     loadedNoteId = hydrated.id
                     lastSavedSignature = Triple(hydrated.title, hydrated.subtitle, doc)
                     autosaveStatus = AutosaveStatus.SAVED
                     hasHydratedDraft = true
+                    scrollState.scrollTo(0)
                     editGeneration++
                 }
             }
@@ -440,9 +448,11 @@ fun HomeEditorScreen(
 
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var paperCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var paperContentCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var deckCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var deckSize by remember { mutableStateOf(IntSize.Zero) }
     var paperContentHeightPx by remember { mutableIntStateOf(0) }
+    var stageMaxHeightPx by remember { mutableIntStateOf(0) }
     var titleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var subtitleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var bodyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -450,10 +460,6 @@ fun HomeEditorScreen(
     var titleFocused by remember { mutableStateOf(false) }
     var subtitleFocused by remember { mutableStateOf(false) }
     var bodyFocused by remember { mutableStateOf(false) }
-    var lastEnterFeedGeneration by remember { mutableIntStateOf(-1) }
-    var lastPaperHeightPx by remember { mutableIntStateOf(0) }
-
-    val scrollState = rememberScrollState()
     val paperTopCaretPadPx = with(density) { 26.dp.toPx() }
     val paperBottomReservePx = with(density) { 24.dp.toPx() }
     val fallbackMarginXPx = with(density) { 24.dp.toPx() }
@@ -598,17 +604,21 @@ fun HomeEditorScreen(
         activeValue.text.length,
         activeLayout,
         paperSize.height,
+        stageMaxHeightPx,
         editGeneration
     ) {
         val layout = activeLayout ?: return@LaunchedEffect
         if (layout.layoutInput.text.text != activeValue.text) return@LaunchedEffect
         val fCoords = activeCoords ?: return@LaunchedEffect
-        val pCoords = paperCoords ?: return@LaunchedEffect
+        val pCoords = paperContentCoords ?: paperCoords ?: return@LaunchedEffect
         if (!fCoords.isAttached || !pCoords.isAttached || paperSize.height <= 0) return@LaunchedEffect
+
+        val didEditOccur = editGeneration != lastTrackedEditGeneration
+        lastTrackedEditGeneration = editGeneration
 
         val lineIdx = CaretTracker.resolveLineIndex(layout, activeValue.selection.end)
         val prevLine = lastLineByField[activeField]
-        val wrappedOrReturned = prevLine != null && lineIdx > prevLine
+        val wrappedOrReturned = didEditOccur && prevLine != null && lineIdx > prevLine
         lastLineByField[activeField] = lineIdx
 
         if (wrappedOrReturned && lastEnterFeedGeneration != editGeneration) {
@@ -620,8 +630,10 @@ fun HomeEditorScreen(
         val caretTopInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.top)).y
         val caretBottomPosInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
 
-        val isImeOrLayoutResize = lastPaperHeightPx != 0 && paperSize.height != lastPaperHeightPx
-        lastPaperHeightPx = paperSize.height
+        val isImeOrLayoutResize = lastStageMaxHeightPx != 0 && stageMaxHeightPx != lastStageMaxHeightPx
+        if (stageMaxHeightPx > 0) {
+            lastStageMaxHeightPx = stageMaxHeightPx
+        }
 
         val rawScrollDelta = TypewriterStudioCoordinates.computeSafePaperScrollDelta(
             caretTopInPaperY = caretTopInPaper,
@@ -672,7 +684,7 @@ fun HomeEditorScreen(
         val layout = activeLayout ?: return@LaunchedEffect
         if (layout.layoutInput.text.text != activeValue.text) return@LaunchedEffect
         val fCoords = activeCoords ?: return@LaunchedEffect
-        val pCoords = paperCoords ?: return@LaunchedEffect
+        val pCoords = paperContentCoords ?: paperCoords ?: return@LaunchedEffect
         if (!fCoords.isAttached || !pCoords.isAttached || paperSize.height <= 0) return@LaunchedEffect
 
         val rect = CaretTracker.resolveCursorRect(layout, activeValue.selection.end)
@@ -792,7 +804,7 @@ fun HomeEditorScreen(
                                 role = Role.Switch,
                                 onClick = { isFormattingToolbarVisible = !isFormattingToolbarVisible }
                             )
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .padding(horizontal = 5.dp, vertical = 4.dp)
                     )
                     if (notesRepository != null && loadedNoteId != null) {
                         val pinInteraction = remember { MutableInteractionSource() }
@@ -812,7 +824,7 @@ fun HomeEditorScreen(
                                         scope.launch { notesRepository.toggleNotificationPin(id) }
                                     }
                                 )
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .padding(horizontal = 5.dp, vertical = 4.dp)
                         )
                     }
                     if (notesRepository != null) {
@@ -862,15 +874,17 @@ fun HomeEditorScreen(
                                                 undoRedoManager.clear()
                                                 syncHistoryFlags()
                                                 lastLineByField.clear()
+                                                lastEnterFeedGeneration = -1
                                                 loadedNoteId = freshId
                                                 lastSavedSignature = Triple("", "", RichDocumentData())
                                                 hasHydratedDraft = true
+                                                scrollState.scrollTo(0)
                                                 editGeneration++
                                             }
                                         }
                                     }
                                 )
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .padding(horizontal = 5.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -953,6 +967,10 @@ fun HomeEditorScreen(
                             label = "emergingPaperHeight"
                         )
                         val maxStageHeightPx = with(density) { maxStageHeightDp.toPx() }.coerceAtLeast(1f)
+                        val maxStageHeightRounded = maxStageHeightPx.roundToInt()
+                        if (stageMaxHeightPx != maxStageHeightRounded) {
+                            stageMaxHeightPx = maxStageHeightRounded
+                        }
                         val heightRatio = (paperSize.height.toFloat() / maxStageHeightPx).coerceIn(0f, 1f)
                         val scrollBoost = (scrollState.value.toFloat() / 120f).coerceIn(0f, 0.35f)
                         val overhangFraction = (((heightRatio + scrollBoost) - 0.58f) / 0.32f).coerceIn(0f, 1f)
@@ -1002,163 +1020,176 @@ fun HomeEditorScreen(
                                 .onGloballyPositioned { paperCoords = it }
                                 .then(paperTapFocusModifier)
                         ) {
-                            // Layers 1 / 3 / 8a (Strictly clipped to paper, drawn behind striker & editable text)
-                            PaperAtmosphereLightingLayer(
-                                physicsEngine = physicsEngine,
-                                controlsProvider = { localSettings }
-                            )
-
-                            // Paper-interior full-reach typebar striker drawn strictly BEHIND text ink
-                            PaperCaretStrikerLayer(
-                                physicsEngine = physicsEngine,
-                                controlsProvider = { localSettings },
-                                paperCoordsProvider = { paperCoords },
-                                deckCoordsProvider = { deckCoords },
-                                deckSizeProvider = { deckSize }
-                            )
-
-                    val selectionColors = remember(colors.caretColor, colors.inkSelectionBackground) {
-                        TextSelectionColors(
-                            handleColor = colors.caretColor,
-                            backgroundColor = colors.inkSelectionBackground
-                        )
-                    }
-
-                    // Layer 2 & Layer 3: Scroll-locked content container keeping native BasicTextField + custom glowing caret in sync
-                    CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(scrollState)
-                        ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { paperContentCoords = it }
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .onSizeChanged { paperContentHeightPx = it.height }
-                                        .padding(horizontal = 22.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    EditorialTextField(
-                                        value = titleValue,
-                                        onValueChange = { next ->
-                                            titleValue = handlePlainFieldChange(
-                                                fieldId = EditorFieldId.TITLE,
-                                                previousValue = titleValue,
-                                                newValue = next
-                                            )
-                                        },
-                                        placeholder = "Write a love note?",
-                                        textStyle = typography.title.copy(
-                                            color = colors.paperInkPrimary,
-                                            shadow = inkShadow
-                                        ),
-                                        placeholderColor = colors.paperInkMuted,
-                                        imeAction = ImeAction.Next,
-                                        onLayout = { titleLayout = it },
-                                        onPositioned = { titleCoords = it },
-                                        onFocusedChange = { focused ->
-                                            titleFocused = focused
-                                            if (focused) activeField = EditorFieldId.TITLE
-                                        }
+                                // Layers 1 / 3 / 8a (Strictly clipped to paper, drawn behind striker & editable text)
+                                PaperAtmosphereLightingLayer(
+                                    physicsEngine = physicsEngine,
+                                    controlsProvider = { localSettings }
+                                )
+
+                                // Paper-interior full-reach typebar striker drawn strictly BEHIND text ink
+                                PaperCaretStrikerLayer(
+                                    physicsEngine = physicsEngine,
+                                    controlsProvider = { localSettings },
+                                    paperCoordsProvider = { paperContentCoords ?: paperCoords },
+                                    deckCoordsProvider = { deckCoords },
+                                    deckSizeProvider = { deckSize }
+                                )
+
+                                val selectionColors = remember(colors.caretColor, colors.inkSelectionBackground) {
+                                    TextSelectionColors(
+                                        handleColor = colors.caretColor,
+                                        backgroundColor = colors.inkSelectionBackground
                                     )
+                                }
 
-                                    EditorialTextField(
-                                        value = subtitleValue,
-                                        onValueChange = { next ->
-                                            subtitleValue = handlePlainFieldChange(
-                                                fieldId = EditorFieldId.SUBTITLE,
-                                                previousValue = subtitleValue,
-                                                newValue = next
-                                            )
-                                        },
-                                        placeholder = "Optional subtitle...",
-                                        textStyle = typography.subtitle.copy(
-                                            color = colors.paperInkSecondary,
-                                            shadow = inkShadow
-                                        ),
-                                        placeholderColor = colors.paperInkMuted.copy(alpha = 0.78f),
-                                        imeAction = ImeAction.Next,
-                                        onLayout = { subtitleLayout = it },
-                                        onPositioned = { subtitleCoords = it },
-                                        onFocusedChange = { focused ->
-                                            subtitleFocused = focused
-                                            if (focused) activeField = EditorFieldId.SUBTITLE
-                                        }
-                                    )
+                                // Layer 2 & Layer 3: Scroll-locked content container keeping native BasicTextField + custom glowing caret in sync
+                                CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(scrollState)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .onSizeChanged { paperContentHeightPx = it.height }
+                                                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                EditorialTextField(
+                                                    value = titleValue,
+                                                    onValueChange = { next ->
+                                                        titleValue = handlePlainFieldChange(
+                                                            fieldId = EditorFieldId.TITLE,
+                                                            previousValue = titleValue,
+                                                            newValue = next
+                                                        )
+                                                    },
+                                                    placeholder = "Write a love note?",
+                                                    textStyle = typography.title.copy(
+                                                        color = colors.paperInkPrimary,
+                                                        shadow = inkShadow
+                                                    ),
+                                                    placeholderColor = colors.paperInkMuted,
+                                                    imeAction = ImeAction.Next,
+                                                    keyboardActions = KeyboardActions(
+                                                        onNext = { subtitleFocusRequester.requestFocus() }
+                                                    ),
+                                                    onLayout = { titleLayout = it },
+                                                    onPositioned = { titleCoords = it },
+                                                    onFocusedChange = { focused ->
+                                                        titleFocused = focused
+                                                        if (focused) activeField = EditorFieldId.TITLE
+                                                    }
+                                                )
 
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                                EditorialTextField(
+                                                    value = subtitleValue,
+                                                    onValueChange = { next ->
+                                                        subtitleValue = handlePlainFieldChange(
+                                                            fieldId = EditorFieldId.SUBTITLE,
+                                                            previousValue = subtitleValue,
+                                                            newValue = next
+                                                        )
+                                                    },
+                                                    placeholder = "Optional subtitle...",
+                                                    textStyle = typography.subtitle.copy(
+                                                        color = colors.paperInkSecondary,
+                                                        shadow = inkShadow
+                                                    ),
+                                                    placeholderColor = colors.paperInkMuted.copy(alpha = 0.78f),
+                                                    imeAction = ImeAction.Next,
+                                                    keyboardActions = KeyboardActions(
+                                                        onNext = { bodyFocusRequester.requestFocus() }
+                                                    ),
+                                                    extraModifier = Modifier.focusRequester(subtitleFocusRequester),
+                                                    onLayout = { subtitleLayout = it },
+                                                    onPositioned = { subtitleCoords = it },
+                                                    onFocusedChange = { focused ->
+                                                        subtitleFocused = focused
+                                                        if (focused) activeField = EditorFieldId.SUBTITLE
+                                                    }
+                                                )
 
-                                    val latestBodyDoc by rememberUpdatedState(bodyDoc)
-                                    val latestBodyValue by rememberUpdatedState(bodyValue)
-                                    val latestBodyLayout by rememberUpdatedState(bodyLayout)
-                                    val checklistTapModifier = Modifier.pointerInput(viewConfiguration) {
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(
-                                                requireUnconsumed = false,
-                                                pass = PointerEventPass.Initial
-                                            )
-                                            val downPos = down.position
-                                            val downTime = down.uptimeMillis
-                                            while (true) {
-                                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                                if (!change.pressed) {
-                                                    val movedDist = (change.position - downPos).getDistance()
-                                                    val elapsed = change.uptimeMillis - downTime
-                                                    val layout = latestBodyLayout
-                                                    if (movedDist < viewConfiguration.touchSlop && elapsed < 320L && layout != null) {
-                                                        val tappedOffset = layout.getOffsetForPosition(change.position)
-                                                        val doc = latestBodyDoc
-                                                        if (RichTextController.isOffsetOnChecklistCheckbox(doc.text, tappedOffset)) {
-                                                            val toggled = RichTextController.toggleChecklistAtOffset(
-                                                                doc = doc,
-                                                                offset = tappedOffset,
-                                                                currentSelection = latestBodyValue.selection
-                                                            )
-                                                            if (toggled != null) {
-                                                                change.consume()
-                                                                commitRichBodyMutation(
-                                                                    newDoc = toggled.document,
-                                                                    newSelection = toggled.selection
-                                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+
+                                                val latestBodyDoc by rememberUpdatedState(bodyDoc)
+                                                val latestBodyValue by rememberUpdatedState(bodyValue)
+                                                val latestBodyLayout by rememberUpdatedState(bodyLayout)
+                                                val checklistTapModifier = Modifier.pointerInput(viewConfiguration) {
+                                                    awaitEachGesture {
+                                                        val down = awaitFirstDown(
+                                                            requireUnconsumed = false,
+                                                            pass = PointerEventPass.Initial
+                                                        )
+                                                        val downPos = down.position
+                                                        val downTime = down.uptimeMillis
+                                                        while (true) {
+                                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                            if (!change.pressed) {
+                                                                val movedDist = (change.position - downPos).getDistance()
+                                                                val elapsed = change.uptimeMillis - downTime
+                                                                val layout = latestBodyLayout
+                                                                if (movedDist < viewConfiguration.touchSlop && elapsed < 320L && layout != null) {
+                                                                    val tappedOffset = layout.getOffsetForPosition(change.position)
+                                                                    val doc = latestBodyDoc
+                                                                    if (RichTextController.isOffsetOnChecklistCheckbox(doc.text, tappedOffset)) {
+                                                                        val toggled = RichTextController.toggleChecklistAtOffset(
+                                                                            doc = doc,
+                                                                            offset = tappedOffset,
+                                                                            currentSelection = latestBodyValue.selection
+                                                                        )
+                                                                        if (toggled != null) {
+                                                                            change.consume()
+                                                                            commitRichBodyMutation(
+                                                                                newDoc = toggled.document,
+                                                                                newSelection = toggled.selection
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                                break
                                                             }
                                                         }
                                                     }
-                                                    break
                                                 }
+
+                                                EditorialTextField(
+                                                    value = bodyValue,
+                                                    onValueChange = ::handleBodyChange,
+                                                    placeholder = "Begin here.",
+                                                    textStyle = typography.body.copy(
+                                                        color = colors.paperInkPrimary,
+                                                        shadow = inkShadow
+                                                    ),
+                                                    placeholderColor = colors.paperInkMuted,
+                                                    imeAction = ImeAction.Default,
+                                                    minHeightDp = 38,
+                                                    extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
+                                                    onLayout = { bodyLayout = it },
+                                                    onPositioned = { bodyCoords = it },
+                                                    onFocusedChange = { focused ->
+                                                        bodyFocused = focused
+                                                        if (focused) activeField = EditorFieldId.BODY
+                                                    }
+                                                )
+
+                                                Spacer(modifier = Modifier.height(14.dp))
                                             }
                                         }
                                     }
-
-                                    EditorialTextField(
-                                        value = bodyValue,
-                                        onValueChange = ::handleBodyChange,
-                                        placeholder = "Begin here.",
-                                        textStyle = typography.body.copy(
-                                            color = colors.paperInkPrimary,
-                                            shadow = inkShadow
-                                        ),
-                                        placeholderColor = colors.paperInkMuted,
-                                        imeAction = ImeAction.Default,
-                                        minHeightDp = 38,
-                                        extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
-                                        onLayout = { bodyLayout = it },
-                                        onPositioned = { bodyCoords = it },
-                                        onFocusedChange = { focused ->
-                                            bodyFocused = focused
-                                            if (focused) activeField = EditorFieldId.BODY
-                                        }
-                                    )
-
-                                    Spacer(modifier = Modifier.height(14.dp))
                                 }
                             }
-                        }
-                    }
                         }
                     }
 
@@ -1195,7 +1226,7 @@ fun HomeEditorScreen(
                     physicsEngine = physicsEngine,
                     controlsProvider = { localSettings },
                     stageCoordsProvider = { stageCoords },
-                    paperCoordsProvider = { paperCoords },
+                    paperCoordsProvider = { paperContentCoords ?: paperCoords },
                     deckCoordsProvider = { deckCoords },
                     deckSizeProvider = { deckSize }
                 )
@@ -1311,6 +1342,7 @@ private fun EditorialTextField(
     textStyle: TextStyle,
     placeholderColor: Color,
     imeAction: ImeAction,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     minHeightDp: Int = 0,
     extraModifier: Modifier = Modifier,
     onLayout: (TextLayoutResult) -> Unit,
@@ -1327,6 +1359,7 @@ private fun EditorialTextField(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = imeAction
         ),
+        keyboardActions = keyboardActions,
         onTextLayout = onLayout,
         modifier = Modifier
             .fillMaxWidth()
