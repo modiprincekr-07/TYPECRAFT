@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Print
@@ -104,6 +105,7 @@ internal fun VintageNoteActionsDialog(
     onCreateStoryCard: () -> Unit = {},
     onPrintPdf: () -> Unit = {},
     onSendEnvelope: () -> Unit = {},
+    onOpenGarden: () -> Unit = {},
     onToggleArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
     onRestore: () -> Unit,
@@ -206,6 +208,15 @@ internal fun VintageNoteActionsDialog(
                     accent = true,
                     onClick = {
                         onSendEnvelope()
+                        onDismiss()
+                    }
+                )
+                ActionRowItem(
+                    icon = Icons.Rounded.LocalFlorist,
+                    label = "Type Garden Artwork",
+                    accent = true,
+                    onClick = {
+                        onOpenGarden()
                         onDismiss()
                     }
                 )

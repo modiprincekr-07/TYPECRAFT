@@ -72,6 +72,9 @@ import com.typewriter.notes.app.data.repository.NoteExporter
 import com.typewriter.notes.app.data.repository.NotesRepository
 import com.typewriter.notes.app.data.repository.SettingsRepository
 import com.typewriter.notes.app.notifications.PinnedNoteNotificationManager
+import com.typewriter.notes.app.studio.garden.GardenMode
+import com.typewriter.notes.app.studio.garden.TypeGardenEngine
+import com.typewriter.notes.app.studio.garden.drawTypeGardenScene
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
@@ -216,16 +219,19 @@ fun SettingsScreen(
     val paperSwatchScroll = rememberScrollState()
     val fontSwatchScroll = rememberScrollState()
     val inkSwatchScroll = rememberScrollState()
+    val gardenSwatchScroll = rememberScrollState()
 
     LaunchedEffect(
         paperSwatchScroll.isScrollInProgress,
         fontSwatchScroll.isScrollInProgress,
-        inkSwatchScroll.isScrollInProgress
+        inkSwatchScroll.isScrollInProgress,
+        gardenSwatchScroll.isScrollInProgress
     ) {
         onHorizontalChildScrollChange(
             paperSwatchScroll.isScrollInProgress ||
                 fontSwatchScroll.isScrollInProgress ||
-                inkSwatchScroll.isScrollInProgress
+                inkSwatchScroll.isScrollInProgress ||
+                gardenSwatchScroll.isScrollInProgress
         )
     }
 
@@ -239,6 +245,9 @@ fun SettingsScreen(
     }
     val activeFontSpec = remember(studioPreferences.fontPresetId) {
         VintageTypographyCatalog.fontSpecById(studioPreferences.fontPresetId)
+    }
+    val activeGardenMode = remember(studioPreferences.gardenModeId) {
+        GardenMode.fromId(studioPreferences.gardenModeId)
     }
 
     Column(
@@ -610,6 +619,51 @@ fun SettingsScreen(
                                 scope.launch { settingsRepository?.setLineHeightMultiplier(mult) }
                             },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // TYPE GARDEN MODE
+        IosSettingsSection(title = "TYPE GARDEN & WRITING MODES") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText(
+                        text = activeGardenMode.displayName,
+                        style = typography.h3.copy(color = colors.inkPrimary)
+                    )
+                    BasicText(
+                        text = if (activeGardenMode == GardenMode.OFF) "OFF" else "ACTIVE",
+                        style = typography.controlLabel.copy(color = colors.capsuleAccent)
+                    )
+                }
+                BasicText(
+                    text = activeGardenMode.description,
+                    style = typography.metadata.copy(color = colors.inkSecondary)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(gardenSwatchScroll),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GardenMode.entries.forEach { mode ->
+                        GardenModeSwatchCard(
+                            mode = mode,
+                            selected = activeGardenMode == mode,
+                            onClick = {
+                                scope.launch { settingsRepository?.setGardenModeId(mode.id) }
+                            }
                         )
                     }
                 }
@@ -1307,6 +1361,79 @@ private fun InkPresetSwatchChip(
             style = typography.controlLabel.copy(
                 color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
             )
+        )
+    }
+}
+
+@Composable
+private fun GardenModeSwatchCard(
+    mode: GardenMode,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+    val previewScene = remember(mode) {
+        TypeGardenEngine.generateScene(text = "Bloom", mode = mode)
+    }
+
+    Column(
+        modifier = Modifier
+            .width(86.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
+            .then(
+                if (selected) {
+                    Modifier.border(1.5.dp, colors.capsuleAccent, RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .semantics { contentDescription = "Select garden mode ${mode.displayName}" }
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(
+                    when (mode) {
+                        GardenMode.MIDNIGHT_GARDEN -> Color(0xFF17181B)
+                        GardenMode.OFF -> colors.paperSheetPrimary
+                        else -> Color(0xFFF6F0E1)
+                    }
+                )
+                .border(0.5.dp, colors.hairlineBorder, RoundedCornerShape(6.dp))
+        ) {
+            if (mode == GardenMode.OFF) {
+                val ink = colors.paperInkSecondary.copy(alpha = 0.25f)
+                drawLine(ink, androidx.compose.ui.geometry.Offset(8f, size.height * 0.38f), androidx.compose.ui.geometry.Offset(size.width - 8f, size.height * 0.38f), strokeWidth = 1.5f)
+                drawLine(ink, androidx.compose.ui.geometry.Offset(8f, size.height * 0.65f), androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.65f), strokeWidth = 1.5f)
+            } else {
+                drawTypeGardenScene(
+                    scene = previewScene,
+                    alphaScale = 0.96f,
+                    showVineBridges = true
+                )
+            }
+        }
+        BasicText(
+            text = mode.displayName,
+            style = typography.controlLabel.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

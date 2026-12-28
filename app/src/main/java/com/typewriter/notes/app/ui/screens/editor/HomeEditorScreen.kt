@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Style
@@ -105,6 +106,8 @@ import com.typewriter.notes.app.engine.editor.UndoRedoManager
 import com.typewriter.notes.app.engine.physics.MechanicalTuningParams
 import com.typewriter.notes.app.engine.physics.rememberMechanicalPhysicsEngine
 import com.typewriter.notes.app.studio.envelope.EnvelopeConfig
+import com.typewriter.notes.app.studio.garden.GardenMode
+import com.typewriter.notes.app.studio.garden.TypeGardenOverlay
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.story.StoryCardConfig
@@ -120,6 +123,7 @@ import com.typewriter.notes.app.ui.components.VintageFormattingToolbar
 import com.typewriter.notes.app.ui.screens.studio.EnvelopeStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
+import com.typewriter.notes.app.ui.screens.studio.TypeGardenSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
 import kotlin.math.abs
@@ -163,6 +167,7 @@ fun HomeEditorScreen(
     focusTargetNoteId: Long? = null,
     hostedInPager: Boolean = false,
     onNoteCreated: ((Long) -> Unit)? = null,
+    onSelectGardenMode: ((GardenMode) -> Unit)? = null,
     onSliderDragActiveChange: (Boolean) -> Unit = {},
     onSelectionActiveChange: (Boolean) -> Unit = {},
     onVerticalScrollActiveChange: (Boolean) -> Unit = {},
@@ -174,6 +179,9 @@ fun HomeEditorScreen(
     val typography = TypecraftTheme.typography
     val activePaperStyle = remember(studioPreferences.paperStyleId, colors) {
         PaperStyleRegistry.resolveById(studioPreferences.paperStyleId, colors)
+    }
+    val activeGardenMode = remember(studioPreferences.gardenModeId) {
+        GardenMode.fromId(studioPreferences.gardenModeId)
     }
     val activeInkPreset = remember(studioPreferences.inkColorId, colors) {
         VintageTypographyCatalog.resolveInkPreset(studioPreferences.inkColorId, colors)
@@ -204,6 +212,7 @@ fun HomeEditorScreen(
     var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
     var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
     var envelopeConfig by remember { mutableStateOf<EnvelopeConfig?>(null) }
+    var isGardenSheetVisible by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(persistedSettings) {
         localSettings = persistedSettings
@@ -921,6 +930,30 @@ fun HomeEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val gardenInteraction = remember { MutableInteractionSource() }
+                    val isGardenActive = activeGardenMode != GardenMode.OFF
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (isGardenActive) colors.controlSelectedSurface else colors.controlSurface)
+                            .clickable(
+                                interactionSource = gardenInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { isGardenSheetVisible = true }
+                            )
+                            .semantics { contentDescription = "Open Type Garden studio" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFlorist,
+                            contentDescription = null,
+                            tint = if (isGardenActive) colors.onSelectedControlSurface else colors.onControlSurface,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+
                     val envelopeInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
@@ -1168,6 +1201,12 @@ fun HomeEditorScreen(
                                     physicsEngine = physicsEngine,
                                     controlsProvider = { localSettings },
                                     paperStyle = activePaperStyle
+                                )
+
+                                TypeGardenOverlay(
+                                    text = bodyDoc.text,
+                                    mode = activeGardenMode,
+                                    alphaScale = 0.34f
                                 )
 
                                 // Paper-interior full-reach typebar striker drawn strictly BEHIND text ink
@@ -1490,6 +1529,17 @@ fun HomeEditorScreen(
         EnvelopeStudioSheet(
             initialConfig = activeEnvelopeConfig,
             onDismiss = { envelopeConfig = null }
+        )
+    }
+
+    if (isGardenSheetVisible) {
+        TypeGardenSheet(
+            initialText = bodyDoc.text,
+            initialTitle = titleValue.text,
+            initialMode = activeGardenMode,
+            paperStyleId = studioPreferences.paperStyleId,
+            onApplyModeToEditor = onSelectGardenMode,
+            onDismiss = { isGardenSheetVisible = false }
         )
     }
 }

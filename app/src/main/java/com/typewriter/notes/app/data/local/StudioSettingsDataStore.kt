@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.typewriter.notes.app.studio.garden.GardenMode
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -101,6 +102,7 @@ data class StudioPreferences(
     val fontSizeSp: Float = VintageTypographyCatalog.BASE_BODY_SIZE_SP,
     val letterSpacingSp: Float = 0.0f,
     val lineHeightMultiplier: Float = 1.0f,
+    val gardenModeId: String = GardenMode.DEFAULT_MODE_ID,
     val defaultCategoryId: Long? = null,
     val hapticsEnabled: Boolean = true,
     val soundEnabled: Boolean = true,
@@ -125,6 +127,7 @@ data class StudioPreferences(
             val paperId = prefs[Keys.PAPER_STYLE_ID]?.takeIf { it.isNotBlank() }
             val inkId = prefs[Keys.INK_COLOR_ID]?.takeIf { it.isNotBlank() }
                 ?: VintageTypographyCatalog.DEFAULT_INK_ID
+            val gardenId = GardenMode.fromId(prefs[Keys.GARDEN_MODE_ID]).id
 
             return StudioPreferences(
                 fontVariant = variant,
@@ -135,6 +138,7 @@ data class StudioPreferences(
                 fontSizeSp = sizeSp,
                 letterSpacingSp = letterSp,
                 lineHeightMultiplier = lineMult,
+                gardenModeId = gardenId,
                 defaultCategoryId = prefs[Keys.DEFAULT_CATEGORY_ID]?.takeIf { it > 0L },
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
@@ -154,6 +158,7 @@ data class StudioPreferences(
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LETTER_SPACING_SP = floatPreferencesKey("letter_spacing_sp")
         val LINE_HEIGHT_MULT = floatPreferencesKey("line_height_multiplier")
+        val GARDEN_MODE_ID = stringPreferencesKey("garden_mode_id")
         val DEFAULT_CATEGORY_ID = longPreferencesKey("default_category_id")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -254,6 +259,17 @@ class StudioSettingsDataStore(private val context: Context) {
         )
         context.studioSettingsDataStore.edit { prefs ->
             prefs[StudioPreferences.Keys.LINE_HEIGHT_MULT] = clamped
+        }
+    }
+
+    suspend fun setGardenModeId(modeId: String?) {
+        val normalized = GardenMode.fromId(modeId).id
+        context.studioSettingsDataStore.edit { prefs ->
+            if (normalized == GardenMode.DEFAULT_MODE_ID) {
+                prefs.remove(StudioPreferences.Keys.GARDEN_MODE_ID)
+            } else {
+                prefs[StudioPreferences.Keys.GARDEN_MODE_ID] = normalized
+            }
         }
     }
 

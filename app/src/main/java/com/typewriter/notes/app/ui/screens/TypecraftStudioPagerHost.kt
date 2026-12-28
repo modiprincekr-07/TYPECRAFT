@@ -44,6 +44,7 @@ import com.typewriter.notes.app.data.local.StudioPreferences
 import com.typewriter.notes.app.data.repository.NotesRepository
 import com.typewriter.notes.app.data.repository.SettingsRepository
 import com.typewriter.notes.app.engine.audio.TypewriterSoundEngine
+import com.typewriter.notes.app.studio.garden.GardenMode
 import com.typewriter.notes.app.ui.components.TypecraftPage
 import com.typewriter.notes.app.ui.components.VintagePageIndicatorBar
 import com.typewriter.notes.app.ui.screens.editor.HomeEditorScreen
@@ -288,6 +289,9 @@ fun TypecraftStudioPagerHost(
                                     activeNoteId = freshId
                                     editorFocusTargetNoteId = freshId
                                     editorFocusRequestToken++
+                                },
+                                onSelectGardenMode = { nextMode ->
+                                    scope.launch { settingsRepository?.setGardenModeId(nextMode.id) }
                                 },
                                 onSliderDragActiveChange = { active -> isSliderDragging = active },
                                 onSelectionActiveChange = { active -> isSelectionActive = active },

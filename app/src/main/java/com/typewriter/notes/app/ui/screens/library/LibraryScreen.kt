@@ -68,11 +68,13 @@ import com.typewriter.notes.app.data.repository.LibraryQuickFilter
 import com.typewriter.notes.app.data.repository.LibrarySortOrder
 import com.typewriter.notes.app.data.repository.NotesRepository
 import com.typewriter.notes.app.studio.envelope.EnvelopeConfig
+import com.typewriter.notes.app.studio.garden.GardenMode
 import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.story.StoryCardConfig
 import com.typewriter.notes.app.ui.screens.studio.EnvelopeStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
+import com.typewriter.notes.app.ui.screens.studio.TypeGardenSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -113,6 +115,7 @@ fun LibraryScreen(
     var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
     var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
     var envelopeConfig by remember { mutableStateOf<EnvelopeConfig?>(null) }
+    var gardenTargetNote by remember { mutableStateOf<NoteWithRelations?>(null) }
 
     val quickFilterScroll = rememberScrollState()
     val categoryScroll = rememberScrollState()
@@ -518,6 +521,9 @@ fun LibraryScreen(
                     messageText = note.contentPlain.trim()
                 )
             },
+            onOpenGarden = {
+                gardenTargetNote = actionTargetItem
+            },
             onToggleArchive = {
                 scope.launch {
                     notesRepository.setArchived(
@@ -608,6 +614,16 @@ fun LibraryScreen(
         EnvelopeStudioSheet(
             initialConfig = activeEnvelopeConfig,
             onDismiss = { envelopeConfig = null }
+        )
+    }
+
+    gardenTargetNote?.let { targetItem ->
+        TypeGardenSheet(
+            initialText = targetItem.note.contentPlain,
+            initialTitle = targetItem.note.title,
+            initialMode = GardenMode.fromId(studioPreferences.gardenModeId),
+            paperStyleId = studioPreferences.paperStyleId,
+            onDismiss = { gardenTargetNote = null }
         )
     }
 }

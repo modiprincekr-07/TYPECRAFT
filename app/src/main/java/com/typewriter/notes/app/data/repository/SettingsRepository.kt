@@ -51,6 +51,9 @@ class SettingsRepository(
     suspend fun setLineHeightMultiplier(multiplier: Float) =
         studioSettingsDataStore.setLineHeightMultiplier(multiplier)
 
+    suspend fun setGardenModeId(modeId: String?) =
+        studioSettingsDataStore.setGardenModeId(modeId)
+
     suspend fun setDefaultCategoryId(categoryId: Long?) =
         studioSettingsDataStore.setDefaultCategoryId(categoryId)
 
