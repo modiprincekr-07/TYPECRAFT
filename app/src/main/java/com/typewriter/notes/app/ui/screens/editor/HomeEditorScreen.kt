@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -103,6 +104,7 @@ import com.typewriter.notes.app.engine.editor.UndoRedoManager
 import com.typewriter.notes.app.engine.physics.MechanicalTuningParams
 import com.typewriter.notes.app.engine.physics.rememberMechanicalPhysicsEngine
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.story.StoryCardConfig
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.components.PaperAtmosphereLightingLayer
@@ -113,6 +115,7 @@ import com.typewriter.notes.app.ui.components.StudioControlsBottomSheet
 import com.typewriter.notes.app.ui.components.TypewriterMachineDeck
 import com.typewriter.notes.app.ui.components.TypewriterStudioCoordinates
 import com.typewriter.notes.app.ui.components.VintageFormattingToolbar
+import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
@@ -196,6 +199,7 @@ fun HomeEditorScreen(
     var localSettings by remember { mutableStateOf(persistedSettings) }
     var isStudioSheetVisible by rememberSaveable { mutableStateOf(false) }
     var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
+    var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
 
     LaunchedEffect(persistedSettings) {
         localSettings = persistedSettings
@@ -913,6 +917,40 @@ fun HomeEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val printInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.controlSurface)
+                            .clickable(
+                                interactionSource = printInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    printStudioConfig = PrintStudioConfig(
+                                        paperStyleId = studioPreferences.paperStyleId,
+                                        fontPresetId = studioPreferences.fontPresetId,
+                                        inkColorId = studioPreferences.inkColorId,
+                                        title = titleValue.text,
+                                        subtitle = subtitleValue.text,
+                                        bodyText = bodyDoc.text,
+                                        timestampMillis = observedActiveNote?.note?.updatedAt
+                                            ?: System.currentTimeMillis()
+                                    )
+                                }
+                            )
+                            .semantics { contentDescription = "Print or export PDF" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Print,
+                            contentDescription = null,
+                            tint = colors.onControlSurface,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+
                     val cardInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
@@ -1398,6 +1436,13 @@ fun HomeEditorScreen(
         StoryCardSheet(
             initialConfig = activeCardConfig,
             onDismiss = { storyCardConfig = null }
+        )
+    }
+
+    printStudioConfig?.let { activePrintConfig ->
+        PrintStudioSheet(
+            initialConfig = activePrintConfig,
+            onDismiss = { printStudioConfig = null }
         )
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Schedule
@@ -100,6 +101,7 @@ internal fun VintageNoteActionsDialog(
     onDuplicate: () -> Unit,
     onShare: () -> Unit,
     onCreateStoryCard: () -> Unit = {},
+    onPrintPdf: () -> Unit = {},
     onToggleArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
     onRestore: () -> Unit,
@@ -184,6 +186,15 @@ internal fun VintageNoteActionsDialog(
                     accent = true,
                     onClick = {
                         onCreateStoryCard()
+                        onDismiss()
+                    }
+                )
+                ActionRowItem(
+                    icon = Icons.Rounded.Print,
+                    label = "Print / Export PDF",
+                    accent = true,
+                    onClick = {
+                        onPrintPdf()
                         onDismiss()
                     }
                 )

@@ -67,7 +67,9 @@ import com.typewriter.notes.app.data.repository.LibraryQueryState
 import com.typewriter.notes.app.data.repository.LibraryQuickFilter
 import com.typewriter.notes.app.data.repository.LibrarySortOrder
 import com.typewriter.notes.app.data.repository.NotesRepository
+import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.story.StoryCardConfig
+import com.typewriter.notes.app.ui.screens.studio.PrintStudioSheet
 import com.typewriter.notes.app.ui.screens.studio.StoryCardSheet
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import java.text.SimpleDateFormat
@@ -107,6 +109,7 @@ fun LibraryScreen(
     var showCategoryManager by remember { mutableStateOf(false) }
     var showLabelManager by remember { mutableStateOf(false) }
     var storyCardConfig by remember { mutableStateOf<StoryCardConfig?>(null) }
+    var printStudioConfig by remember { mutableStateOf<PrintStudioConfig?>(null) }
 
     val quickFilterScroll = rememberScrollState()
     val categoryScroll = rememberScrollState()
@@ -490,6 +493,18 @@ fun LibraryScreen(
                     dateStampEpochMs = note.updatedAt
                 )
             },
+            onPrintPdf = {
+                val note = actionTargetItem.note
+                printStudioConfig = PrintStudioConfig(
+                    paperStyleId = studioPreferences.paperStyleId,
+                    fontPresetId = studioPreferences.fontPresetId,
+                    inkColorId = studioPreferences.inkColorId,
+                    title = note.title,
+                    subtitle = note.subtitle,
+                    bodyText = note.contentPlain,
+                    timestampMillis = note.updatedAt
+                )
+            },
             onToggleArchive = {
                 scope.launch {
                     notesRepository.setArchived(
@@ -566,6 +581,13 @@ fun LibraryScreen(
         StoryCardSheet(
             initialConfig = activeCardConfig,
             onDismiss = { storyCardConfig = null }
+        )
+    }
+
+    printStudioConfig?.let { activePrintConfig ->
+        PrintStudioSheet(
+            initialConfig = activePrintConfig,
+            onDismiss = { printStudioConfig = null }
         )
     }
 }
