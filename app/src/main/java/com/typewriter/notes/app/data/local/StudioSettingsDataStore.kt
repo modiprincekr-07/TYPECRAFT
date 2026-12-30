@@ -108,7 +108,8 @@ data class StudioPreferences(
     val soundEnabled: Boolean = true,
     val soundVolume: Float = 0.88f,
     val physicsPreset: PhysicsFeelPreset = PhysicsFeelPreset.CRISP_ESCAPEMENT,
-    val reducedMotion: Boolean = false
+    val reducedMotion: Boolean = false,
+    val minimalMode: Boolean = false
 ) {
     companion object {
         const val MIN_FONT_SCALE = 0.85f
@@ -144,7 +145,8 @@ data class StudioPreferences(
                 soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
                 soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.88f).coerceIn(0f, 1f),
                 physicsPreset = PhysicsFeelPreset.fromStorageKey(prefs[Keys.PHYSICS_PRESET]),
-                reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false
+                reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
+                minimalMode = prefs[Keys.MINIMAL_MODE] ?: false
             )
         }
     }
@@ -165,6 +167,7 @@ data class StudioPreferences(
         val SOUND_VOLUME = floatPreferencesKey("sound_volume")
         val PHYSICS_PRESET = stringPreferencesKey("physics_preset")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        val MINIMAL_MODE = booleanPreferencesKey("minimal_mode")
     }
 }
 
@@ -310,6 +313,12 @@ class StudioSettingsDataStore(private val context: Context) {
     suspend fun setReducedMotion(enabled: Boolean) {
         context.studioSettingsDataStore.edit { prefs ->
             prefs[StudioPreferences.Keys.REDUCED_MOTION] = enabled
+        }
+    }
+
+    suspend fun setMinimalMode(enabled: Boolean) {
+        context.studioSettingsDataStore.edit { prefs ->
+            prefs[StudioPreferences.Keys.MINIMAL_MODE] = enabled
         }
     }
 }

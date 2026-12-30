@@ -1,5 +1,6 @@
 package com.typewriter.notes.app.studio
 
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.preferencesOf
@@ -14,6 +15,7 @@ import com.typewriter.notes.app.ui.theme.CinematicDarkPalette
 import com.typewriter.notes.app.ui.theme.TypecraftFonts
 import com.typewriter.notes.app.ui.theme.VintagePaperPalette
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +113,7 @@ class StudioFoundationTest {
         assertEquals(15f, emptyMapped.fontSizeSp, 0.001f)
         assertEquals(0f, emptyMapped.letterSpacingSp, 0.001f)
         assertEquals(1.0f, emptyMapped.lineHeightMultiplier, 0.001f)
+        assertFalse(emptyMapped.minimalMode)
 
         val populated = StudioPreferences.mapPreferences(
             preferencesOf(
@@ -119,7 +122,8 @@ class StudioFoundationTest {
                 stringPreferencesKey("ink_color_id") to VintageTypographyCatalog.INK_FADED_BLUE,
                 floatPreferencesKey("font_size_sp") to 40f,
                 floatPreferencesKey("letter_spacing_sp") to -5f,
-                floatPreferencesKey("line_height_multiplier") to 3f
+                floatPreferencesKey("line_height_multiplier") to 3f,
+                booleanPreferencesKey("minimal_mode") to true
             )
         )
         assertEquals(PaperStyleRegistry.ID_AIR_MAIL, populated.paperStyleId)
@@ -128,6 +132,7 @@ class StudioFoundationTest {
         assertEquals(VintageTypographyCatalog.MAX_FONT_SIZE_SP, populated.fontSizeSp, 0.001f)
         assertEquals(VintageTypographyCatalog.MIN_LETTER_SPACING_SP, populated.letterSpacingSp, 0.001f)
         assertEquals(VintageTypographyCatalog.MAX_LINE_HEIGHT_MULT, populated.lineHeightMultiplier, 0.001f)
+        assertTrue(populated.minimalMode)
     }
 
     @Test

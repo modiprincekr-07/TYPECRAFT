@@ -243,6 +243,7 @@ fun TypecraftStudioPagerHost(
             VintagePageIndicatorBar(
                 currentPage = pagerState.currentPage,
                 themeMode = themeMode,
+                isMinimal = studioPreferences.minimalMode && pagerState.currentPage == TypecraftPage.TYPE.index,
                 onSelectPage = { targetPage ->
                     if (targetPage != TypecraftPage.TYPE) {
                         focusManager.clearFocus()
@@ -297,6 +298,11 @@ fun TypecraftStudioPagerHost(
                                 },
                                 onSelectGardenMode = { nextMode ->
                                     scope.launch { settingsRepository?.setGardenModeId(nextMode.id) }
+                                },
+                                onOpenSettings = {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(TypecraftPage.SETTINGS.index)
+                                    }
                                 },
                                 onSliderDragActiveChange = { active -> isSliderDragging = active },
                                 onSelectionActiveChange = { active -> isSelectionActive = active },

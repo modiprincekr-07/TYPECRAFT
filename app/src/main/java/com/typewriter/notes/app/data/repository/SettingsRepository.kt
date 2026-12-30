@@ -10,6 +10,8 @@ import com.typewriter.notes.app.ui.theme.ThemeManager
 import com.typewriter.notes.app.ui.theme.TypecraftThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Unified repository coordinating theme mode, typography scaling, physics presets,
@@ -22,6 +24,7 @@ class SettingsRepository(
 ) {
     val themeMode: StateFlow<TypecraftThemeMode> = themeManager.themeMode
     val studioPreferences: Flow<StudioPreferences> = studioSettingsDataStore.preferencesFlow
+    val minimalMode: Flow<Boolean> = studioPreferences.map { it.minimalMode }.distinctUntilChanged()
     val editorControls: Flow<EditorControlSettings> = editorControlsDataStore.settingsFlow
 
     fun setThemeMode(mode: TypecraftThemeMode) = themeManager.setTheme(mode)
@@ -71,6 +74,9 @@ class SettingsRepository(
 
     suspend fun setReducedMotion(enabled: Boolean) =
         studioSettingsDataStore.setReducedMotion(enabled)
+
+    suspend fun setMinimalMode(enabled: Boolean) =
+        studioSettingsDataStore.setMinimalMode(enabled)
 
     suspend fun resetAllSpotlightControls() =
         editorControlsDataStore.resetAllToDefaults()

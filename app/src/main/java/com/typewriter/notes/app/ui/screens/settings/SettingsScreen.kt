@@ -406,6 +406,18 @@ fun SettingsScreen(
                 )
             }
             IosInsetDivider()
+            IosToggleRow(
+                title = "Minimal Mode",
+                subtitle = "Curved paper, sliding LED typing motor & compact tool pill",
+                checked = studioPreferences.minimalMode,
+                reducedMotion = studioPreferences.reducedMotion,
+                onToggle = {
+                    scope.launch {
+                        settingsRepository?.setMinimalMode(!studioPreferences.minimalMode)
+                    }
+                }
+            )
+            IosInsetDivider()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

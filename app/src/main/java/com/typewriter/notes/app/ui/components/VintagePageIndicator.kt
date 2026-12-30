@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +55,7 @@ fun VintagePageIndicatorBar(
     themeMode: TypecraftThemeMode,
     onSelectPage: (TypecraftPage) -> Unit,
     onToggleTheme: () -> Unit,
+    isMinimal: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = TypecraftTheme.colors
@@ -62,7 +64,8 @@ fun VintagePageIndicatorBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .then(if (isMinimal) Modifier.alpha(0.74f) else Modifier)
+            .padding(horizontal = 20.dp, vertical = if (isMinimal) 4.dp else 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
