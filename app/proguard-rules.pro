@@ -52,3 +52,14 @@
 -keep class com.typewriter.notes.app.R$id {
     public static int notif_check_*;
 }
+
+# DataStore Preferences & Protobuf lite
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+-dontwarn androidx.datastore.**
+
+# Kotlin Coroutines & Compose runtime safety
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler
+-dontwarn kotlinx.coroutines.**

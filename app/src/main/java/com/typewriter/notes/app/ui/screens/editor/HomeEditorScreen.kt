@@ -309,10 +309,13 @@ fun HomeEditorScreen(
     var lastStageMaxHeightPx by remember { mutableIntStateOf(0) }
     var minimalStrikeToken by remember { mutableIntStateOf(0) }
     var minimalCarriageReturnToken by remember { mutableIntStateOf(0) }
-    var minimalCaretXInPaper by remember { mutableFloatStateOf(0f) }
-    var minimalCaretTopInPaper by remember { mutableFloatStateOf(0f) }
-    var minimalCaretBottomInPaper by remember { mutableFloatStateOf(0f) }
+    var minimalAutosavePulseToken by remember { mutableIntStateOf(0) }
+    var minimalCaretXInContent by remember { mutableFloatStateOf(0f) }
+    var minimalCaretTopInContent by remember { mutableFloatStateOf(0f) }
+    var minimalCaretBottomInContent by remember { mutableFloatStateOf(0f) }
     var minimalCaretLineHeightPx by remember { mutableFloatStateOf(24f) }
+    var minimalHasValidCaretLayout by remember { mutableStateOf(false) }
+    var minimalBottomReserveDp by remember { mutableStateOf(160.dp) }
     val scrollState = rememberScrollState()
 
     fun syncHistoryFlags() {
@@ -483,6 +486,7 @@ fun HomeEditorScreen(
             )
             lastSavedSignature = currentSig
             autosaveStatus = AutosaveStatus.SAVED
+            minimalAutosavePulseToken++
             soundEngine?.playKeystroke(TypewriterSoundType.SAVE_TICK)
         }
     }
@@ -538,6 +542,7 @@ fun HomeEditorScreen(
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var paperCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var paperContentCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var contentColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var deckCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var deckSize by remember { mutableStateOf(IntSize.Zero) }
     var paperContentHeightPx by remember { mutableIntStateOf(0) }
@@ -700,6 +705,9 @@ fun HomeEditorScreen(
         activeValue.selection,
         activeValue.text.length,
         activeLayout,
+        activeCoords,
+        contentColumnCoords,
+        paperContentCoords,
         paperSize.height,
         stageMaxHeightPx,
         editGeneration,
@@ -708,8 +716,7 @@ fun HomeEditorScreen(
         val layout = activeLayout ?: return@LaunchedEffect
         if (layout.layoutInput.text.text != activeValue.text) return@LaunchedEffect
         val fCoords = activeCoords ?: return@LaunchedEffect
-        val pCoords = paperContentCoords ?: paperCoords ?: return@LaunchedEffect
-        if (!fCoords.isAttached || !pCoords.isAttached || paperSize.height <= 0) return@LaunchedEffect
+        if (!fCoords.isAttached) return@LaunchedEffect
 
         val didEditOccur = editGeneration != lastTrackedEditGeneration
         lastTrackedEditGeneration = editGeneration
@@ -729,6 +736,23 @@ fun HomeEditorScreen(
         }
 
         val rect = CaretTracker.resolveCursorRect(layout, activeValue.selection.end)
+        val colCoords = contentColumnCoords
+        if (studioPreferences.minimalMode) {
+            if (colCoords != null && colCoords.isAttached) {
+                val topInCol = colCoords.localPositionOf(fCoords, Offset(rect.left, rect.top)).y
+                val botInCol = colCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
+                minimalCaretXInContent = botInCol.x
+                minimalCaretTopInContent = topInCol
+                minimalCaretBottomInContent = botInCol.y
+                minimalCaretLineHeightPx = rect.height
+                minimalHasValidCaretLayout = true
+            }
+            return@LaunchedEffect
+        }
+
+        val pCoords = paperContentCoords ?: paperCoords ?: return@LaunchedEffect
+        if (!pCoords.isAttached || paperSize.height <= 0) return@LaunchedEffect
+
         val caretTopInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.top)).y
         val caretBottomPosInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
 
@@ -737,17 +761,12 @@ fun HomeEditorScreen(
             lastStageMaxHeightPx = stageMaxHeightPx
         }
 
-        val effectiveBottomReservePx = if (studioPreferences.minimalMode) {
-            with(density) { 104.dp.toPx() }
-        } else {
-            paperBottomReservePx
-        }
         val rawScrollDelta = TypewriterStudioCoordinates.computeSafePaperScrollDelta(
             caretTopInPaperY = caretTopInPaper,
             caretBottomInPaperY = caretBottomPosInPaper.y,
             paperViewportHeightPx = paperSize.height.toFloat(),
             topPadPx = paperTopCaretPadPx,
-            bottomReservePx = effectiveBottomReservePx
+            bottomReservePx = paperBottomReservePx
         )
         val targetScroll = (scrollState.value + rawScrollDelta).roundToInt().coerceIn(0, scrollState.maxValue)
         val actualScrollDelta = (targetScroll - scrollState.value).toFloat()
@@ -762,11 +781,6 @@ fun HomeEditorScreen(
             .coerceIn(minLineY, paperSize.height.toFloat().coerceAtLeast(minLineY))
         val targetLineY = ((caretBottomPosInPaper.y - actualScrollDelta) - rect.height * 0.45f)
             .coerceIn(minLineY, maxLineY)
-
-        minimalCaretXInPaper = targetX
-        minimalCaretTopInPaper = (caretTopInPaper - actualScrollDelta)
-        minimalCaretBottomInPaper = (caretBottomPosInPaper.y - actualScrollDelta)
-        minimalCaretLineHeightPx = rect.height
 
         physicsEngine.updateCaretTarget(
             targetX = targetX,
@@ -792,6 +806,7 @@ fun HomeEditorScreen(
 
     // Keep paper lighting and horizontal carriage synced during manual finger scrolling
     LaunchedEffect(scrollState.value) {
+        if (studioPreferences.minimalMode) return@LaunchedEffect
         if (!scrollState.isScrollInProgress) return@LaunchedEffect
         val layout = activeLayout ?: return@LaunchedEffect
         if (layout.layoutInput.text.text != activeValue.text) return@LaunchedEffect
@@ -800,16 +815,11 @@ fun HomeEditorScreen(
         if (!fCoords.isAttached || !pCoords.isAttached || paperSize.height <= 0) return@LaunchedEffect
 
         val rect = CaretTracker.resolveCursorRect(layout, activeValue.selection.end)
-        val caretTopInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.top)).y
         val caretBottomPosInPaper = pCoords.localPositionOf(fCoords, Offset(rect.left, rect.bottom))
         val targetX = caretBottomPosInPaper.x.coerceIn(
             fallbackMarginXPx,
             (paperSize.width.toFloat() - fallbackMarginXPx).coerceAtLeast(fallbackMarginXPx)
         )
-        minimalCaretXInPaper = targetX
-        minimalCaretTopInPaper = caretTopInPaper
-        minimalCaretBottomInPaper = caretBottomPosInPaper.y
-        minimalCaretLineHeightPx = rect.height
 
         val minLineY = with(density) { 18.dp.toPx() }
         val maxLineY = (paperSize.height - with(density) { 18.dp.toPx() }).coerceAtLeast(minLineY)
@@ -1530,6 +1540,7 @@ fun HomeEditorScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onGloballyPositioned { contentColumnCoords = it }
                             .onSizeChanged { paperContentHeightPx = it.height }
                             .padding(horizontal = 22.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1611,7 +1622,11 @@ fun HomeEditorScreen(
                             }
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(
+                            modifier = Modifier.height(
+                                if (studioPreferences.minimalMode) minimalBottomReserveDp else 14.dp
+                            )
+                        )
                     }
                 }
             }
@@ -1624,14 +1639,16 @@ fun HomeEditorScreen(
                     lampOn = isLampOn,
                     reducedMotion = studioPreferences.reducedMotion,
                     hapticsEnabled = studioPreferences.hapticsEnabled,
-                    caretXInPaper = minimalCaretXInPaper,
-                    caretTopInPaper = minimalCaretTopInPaper,
-                    caretBottomInPaper = minimalCaretBottomInPaper,
+                    caretXInContent = minimalCaretXInContent,
+                    caretTopInContent = minimalCaretTopInContent,
+                    caretBottomInContent = minimalCaretBottomInContent,
                     caretLineHeightPx = minimalCaretLineHeightPx,
+                    hasValidCaretLayout = minimalHasValidCaretLayout,
                     isSelectionActive = !activeValue.selection.collapsed,
                     isFocused = latestAnyFocused,
                     strikeTriggerToken = minimalStrikeToken,
                     carriageReturnToken = minimalCarriageReturnToken,
+                    autosavePulseToken = minimalAutosavePulseToken,
                     onToggleLamp = {
                         val next = !isLampOn
                         localSettings = localSettings.withTorchEnabledFor(colors.isDark, next)
@@ -1647,6 +1664,9 @@ fun HomeEditorScreen(
                     onPaperSizeChanged = { paperSize = it },
                     onPaperPositioned = { paperCoords = it },
                     onPaperContentPositioned = { paperContentCoords = it },
+                    onRequiredBottomReserveDpChanged = { nextReserve ->
+                        minimalBottomReserveDp = nextReserve
+                    },
                     paperTapModifier = paperTapFocusModifier,
                     modifier = Modifier
                         .weight(1f)

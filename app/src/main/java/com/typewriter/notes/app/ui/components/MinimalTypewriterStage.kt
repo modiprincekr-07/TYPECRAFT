@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,17 +11,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,16 +46,20 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -69,12 +73,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -85,17 +92,20 @@ import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
  * Minimal Mode typewriter editor stage:
- * - Centered gravity-curved cream/off-white paper sheet (`0.88f` width, max `420.dp`)
- * - Sleek horizontal black rail sitting right below the active typing line
- * - Sliding 3-LED Typing Motor mounted on the rail, tracking the caret X with springs
- *   and zipping back rapidly on carriage return; clickable to toggle warm upward lamp light
- * - Slim metallic typing hammer snapping upward ~80ms onto the typed character coordinate
+ * - Bottom-anchored fixed cylindrical metallic rail (~75% down the stage) with realistic 3D
+ *   specular highlight and cast drop shadow onto the paper
+ * - Sliding pill-shaped Typing Motor with matte charcoal (Dark) / warm off-white (Light) finish,
+ *   3 purpose-based LEDs (Red strike, Amber return/autosave, Green lamp), and T-shaped metallic hammer
+ * - Paper feeds upward from the fixed typing baseline above the T-hammer for TITLE, SUBTITLE, and BODY,
+ *   curling into a visible front-facing accordion fold at the top once lines approach/scroll past top
+ * - Zero per-frame recompositions: all animated state is consumed in layout/draw phases with cached brushes
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MinimalTypewriterStage(
     scrollState: ScrollState,
@@ -103,173 +113,410 @@ fun MinimalTypewriterStage(
     lampOn: Boolean,
     reducedMotion: Boolean,
     hapticsEnabled: Boolean,
-    caretXInPaper: Float,
-    caretTopInPaper: Float,
-    caretBottomInPaper: Float,
+    caretXInContent: Float,
+    caretTopInContent: Float,
+    caretBottomInContent: Float,
     caretLineHeightPx: Float,
+    hasValidCaretLayout: Boolean,
     isSelectionActive: Boolean,
     isFocused: Boolean,
     strikeTriggerToken: Int,
     carriageReturnToken: Int,
+    autosavePulseToken: Int,
     onToggleLamp: () -> Unit,
     onStageMaxHeightPx: (Int) -> Unit,
     onPaperSizeChanged: (IntSize) -> Unit,
     onPaperPositioned: (LayoutCoordinates) -> Unit,
     onPaperContentPositioned: (LayoutCoordinates) -> Unit,
+    onRequiredBottomReserveDpChanged: (Dp) -> Unit,
     paperTapModifier: Modifier,
     modifier: Modifier = Modifier,
     paperContent: @Composable BoxScope.() -> Unit
 ) {
     val colors = TypecraftTheme.colors
     val density = LocalDensity.current
+    val animScope = rememberCoroutineScope()
     val hapticEngine = rememberTypewriterHapticEngine(enabled = hapticsEnabled)
 
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var paperCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var paperSize by remember { mutableStateOf(IntSize.Zero) }
+    var latestPaperSize by remember { mutableStateOf(IntSize.Zero) }
 
     val motorXAnim = remember { Animatable(0f) }
-    val railYAnim = remember { Animatable(0f) }
+    val paperTopYAnim = remember { Animatable(0f) }
     val hammerStrikeAnim = remember { Animatable(0f) }
     val impactPulseAnim = remember { Animatable(0f) }
+    val lampProgressAnim = remember { Animatable(if (lampOn) 1f else 0f) }
+
+    // Purpose-based LED channels
+    val redLedAnim = remember { Animatable(0f) }
+    val amberLedAnim = remember { Animatable(0f) }
+    val greenPulseAnim = remember { Animatable(0f) }
 
     var hasInitialMotorAnchor by remember { mutableStateOf(false) }
-    var lastHandledCarriageReturnToken by remember { mutableStateOf(carriageReturnToken) }
-    var currentRailYInPaper by remember { mutableFloatStateOf(0f) }
+    var hasInitialPaperAnchor by remember { mutableStateOf(false) }
+    var lastHandledCarriageReturnToken by remember { mutableIntStateOf(carriageReturnToken) }
+    var lastLampOn by remember { mutableStateOf(lampOn) }
+    var lastTargetScroll by remember { mutableIntStateOf(-1) }
 
-    val lampProgress by animateFloatAsState(
-        targetValue = if (lampOn) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 60 else 300,
-            easing = FastOutSlowInEasing
-        ),
-        label = "minimalLampGlow"
-    )
+    // Conflated non-blocking animation jobs so rapid keystrokes never stall or queue up
+    var paperTopJob by remember { mutableStateOf<Job?>(null) }
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    var motorXJob by remember { mutableStateOf<Job?>(null) }
+    var hammerJob by remember { mutableStateOf<Job?>(null) }
+    var impactJob by remember { mutableStateOf<Job?>(null) }
+    var redLedJob by remember { mutableStateOf<Job?>(null) }
+    var amberLedJob by remember { mutableStateOf<Job?>(null) }
+    var greenLedJob by remember { mutableStateOf<Job?>(null) }
+    var lampGlowJob by remember { mutableStateOf<Job?>(null) }
 
-    val railGapPx = with(density) { 11.dp.toPx() }
-    val minRailYPx = with(density) { 46.dp.toPx() }
-    val bottomMotorDroopReservePx = with(density) { 96.dp.toPx() }
     val marginXPx = with(density) { 24.dp.toPx() }
+    val minPaperTopPx = with(density) { 26.dp.toPx() }
+    val paperBottomMarginPx = with(density) { 10.dp.toPx() }
+    val motorHeightPx = with(density) { 32.dp.toPx() }
+    val hammerRestClearancePx = with(density) { 15.dp.toPx() }
+    val rodThicknessPx = with(density) { 11.dp.toPx() }
+    val maxPaperWidthPx = with(density) { 420.dp.toPx() }
+    val nearTopRampPx = with(density) { 52.dp.toPx() }
+    val foldScrollRangePx = with(density) { 44.dp.toPx() }
 
-    // Synchronize typing motor X & rail Y strictly with real caret coordinates
-    LaunchedEffect(
-        caretXInPaper,
-        caretBottomInPaper,
-        paperSize,
-        scrollState.isScrollInProgress,
-        carriageReturnToken
-    ) {
-        if (paperSize.width <= 0 || paperSize.height <= 0) return@LaunchedEffect
-
-        val clampedX = caretXInPaper.coerceIn(
-            marginXPx,
-            (paperSize.width.toFloat() - marginXPx).coerceAtLeast(marginXPx)
-        )
-        val maxRailYPx = (paperSize.height.toFloat() - bottomMotorDroopReservePx).coerceAtLeast(minRailYPx)
-        val clampedRailY = (caretBottomInPaper + railGapPx).coerceIn(minRailYPx, maxRailYPx)
-        currentRailYInPaper = clampedRailY
-
-        val isCarriageReturnJump = carriageReturnToken != lastHandledCarriageReturnToken ||
-            (hasInitialMotorAnchor && clampedX < motorXAnim.targetValue - with(density) { 36.dp.toPx() })
-        lastHandledCarriageReturnToken = carriageReturnToken
-
-        if (!hasInitialMotorAnchor) {
-            hasInitialMotorAnchor = true
-            motorXAnim.snapTo(clampedX)
-            railYAnim.snapTo(clampedRailY)
-            return@LaunchedEffect
-        }
-
-        if (scrollState.isScrollInProgress) {
-            motorXAnim.snapTo(clampedX)
-            railYAnim.snapTo(clampedRailY)
-            return@LaunchedEffect
-        }
-
-        val xSpec = when {
-            reducedMotion -> tween<Float>(durationMillis = 55)
-            isCarriageReturnJump -> spring(dampingRatio = 0.72f, stiffness = 560f)
-            else -> spring(dampingRatio = 0.84f, stiffness = 1350f)
-        }
-        val ySpec = when {
-            reducedMotion -> tween<Float>(durationMillis = 55)
-            else -> spring(dampingRatio = 0.88f, stiffness = 780f)
-        }
-
-        coroutineScope {
-            if (abs(motorXAnim.targetValue - clampedX) > 0.5f) {
-                launch { motorXAnim.animateTo(clampedX, animationSpec = xSpec) }
-            }
-            if (abs(railYAnim.targetValue - clampedRailY) > 0.5f) {
-                launch { railYAnim.animateTo(clampedRailY, animationSpec = ySpec) }
-            }
-        }
-    }
-
-    // Fast (~85ms) mechanical typing hammer snap + impact pulse on every committed character
-    LaunchedEffect(strikeTriggerToken) {
-        if (strikeTriggerToken <= 0 || reducedMotion) return@LaunchedEffect
-        hammerStrikeAnim.snapTo(0.08f)
-        impactPulseAnim.snapTo(0f)
-        coroutineScope {
-            launch {
-                hammerStrikeAnim.animateTo(
-                    targetValue = 1.06f,
-                    animationSpec = tween(durationMillis = 32, easing = FastOutLinearInEasing)
-                )
-                hammerStrikeAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 1050f)
-                )
-            }
-            launch {
-                impactPulseAnim.snapTo(1f)
-                impactPulseAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 135, easing = FastOutSlowInEasing)
-                )
-            }
-        }
-    }
-
+    val foldCrestPath = remember { Path() }
+    val backFlapPath = remember { Path() }
     val droopCurvePath = remember { Path() }
     val lampConePath = remember { Path() }
+
+    val paperShape = remember {
+        RoundedCornerShape(
+            topStart = 10.dp,
+            topEnd = 10.dp,
+            bottomStart = 18.dp,
+            bottomEnd = 18.dp
+        )
+    }
+
+    // Prevent BasicTextField BringIntoView requests from fighting our fixed-baseline scroll control
+    val noOpBringIntoViewSpec = remember {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float
+            ): Float = 0f
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { stageCoords = it },
-        contentAlignment = Alignment.TopCenter
+            .onGloballyPositioned { stageCoords = it }
     ) {
-        val stageMaxH = with(density) { maxHeight.toPx() }.roundToInt().coerceAtLeast(1)
+        val stageHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val stageMaxH = stageHeightPx.roundToInt().coerceAtLeast(1)
         LaunchedEffect(stageMaxH) {
             onStageMaxHeightPx(stageMaxH)
         }
 
+        val minRailStagePx = minOf(with(density) { 96.dp.toPx() }, stageHeightPx * 0.75f)
+        val maxRailStagePx = (stageHeightPx - with(density) { 32.dp.toPx() }).coerceAtLeast(minRailStagePx)
+        val fixedRailYInStage = (stageHeightPx * 0.75f).coerceIn(minRailStagePx, maxRailStagePx)
+        val fixedBaselineYInStage = (fixedRailYInStage - motorHeightPx * 0.5f - hammerRestClearancePx)
+            .coerceIn(minPaperTopPx.coerceAtMost(fixedRailYInStage), fixedRailYInStage)
+        val paperBottomYInStage = (stageHeightPx - paperBottomMarginPx)
+            .coerceIn(fixedRailYInStage.coerceAtMost(stageHeightPx), stageHeightPx)
+
+        val paperBottomPadPx = (stageHeightPx - paperBottomYInStage)
+            .coerceAtLeast(minOf(paperBottomMarginPx, stageHeightPx * 0.1f))
+        val maxPaperTopAllowed = (stageHeightPx - paperBottomPadPx - with(density) { 36.dp.toPx() })
+            .coerceAtLeast(minPaperTopPx)
+        val paperTopMaxBound = minOf(fixedBaselineYInStage, maxPaperTopAllowed)
+            .coerceAtLeast(minPaperTopPx)
+
+        // Report required bottom spacer inside the paper scroll column so the last line can reach fixedBaselineY
+        val requiredBottomReserveDp = with(density) {
+            (paperBottomYInStage - fixedBaselineYInStage + 44.dp.toPx())
+                .coerceAtLeast(136.dp.toPx())
+                .toDp()
+        }
+        LaunchedEffect(requiredBottomReserveDp) {
+            onRequiredBottomReserveDpChanged(requiredBottomReserveDp)
+        }
+
+        // Align active line (TITLE, SUBTITLE, or BODY) strictly to fixedBaselineYInStage;
+        // only animate vertical scroll when the caret Y / target scroll actually changes.
+        LaunchedEffect(
+            caretBottomInContent,
+            hasValidCaretLayout,
+            stageHeightPx,
+            fixedBaselineYInStage,
+            scrollState.maxValue,
+            scrollState.isScrollInProgress
+        ) {
+            if (stageHeightPx <= 4f || !hasValidCaretLayout) return@LaunchedEffect
+            if (scrollState.isScrollInProgress) return@LaunchedEffect
+
+            val maxPaperTopShift = (fixedBaselineYInStage - minPaperTopPx).coerceAtLeast(1f)
+            val maxPaperTopForFields = (fixedBaselineYInStage - with(density) { 18.dp.toPx() })
+                .coerceAtLeast(minPaperTopPx)
+            val targetScroll = (caretBottomInContent - maxPaperTopShift)
+                .roundToInt()
+                .coerceIn(0, scrollState.maxValue.coerceAtLeast(0))
+            val targetPaperTopY = (fixedBaselineYInStage - (caretBottomInContent - targetScroll.toFloat()))
+                .coerceIn(minPaperTopPx.coerceAtMost(maxPaperTopForFields), minOf(maxPaperTopForFields, paperTopMaxBound))
+
+            if (!hasInitialPaperAnchor) {
+                hasInitialPaperAnchor = true
+                paperTopYAnim.snapTo(targetPaperTopY)
+                lastTargetScroll = targetScroll
+                if (targetScroll != scrollState.value) {
+                    scrollState.scrollTo(targetScroll)
+                }
+                return@LaunchedEffect
+            }
+
+            if (abs(paperTopYAnim.targetValue - targetPaperTopY) > 0.75f) {
+                paperTopJob?.cancel()
+                paperTopJob = animScope.launch {
+                    paperTopYAnim.animateTo(
+                        targetValue = targetPaperTopY,
+                        animationSpec = if (reducedMotion) {
+                            tween(durationMillis = 60)
+                        } else {
+                            spring(dampingRatio = 0.88f, stiffness = 700f)
+                        }
+                    )
+                }
+            }
+
+            if (targetScroll != lastTargetScroll && abs(targetScroll - scrollState.value) > 1) {
+                lastTargetScroll = targetScroll
+                scrollJob?.cancel()
+                scrollJob = animScope.launch {
+                    if (reducedMotion) {
+                        scrollState.scrollTo(targetScroll)
+                    } else {
+                        scrollState.animateScrollTo(
+                            value = targetScroll,
+                            animationSpec = spring(dampingRatio = 0.90f, stiffness = 640f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Track horizontal caret X across TITLE, SUBTITLE, and BODY with conflated spring animations
+        LaunchedEffect(
+            caretXInContent,
+            latestPaperSize.width,
+            hasValidCaretLayout,
+            scrollState.isScrollInProgress,
+            carriageReturnToken
+        ) {
+            val pw = latestPaperSize.width.toFloat()
+            if (pw <= 0f || !hasValidCaretLayout) return@LaunchedEffect
+
+            val clampedMarginX = minOf(marginXPx, pw * 0.5f)
+            val clampedX = caretXInContent.coerceIn(
+                clampedMarginX,
+                (pw - clampedMarginX).coerceAtLeast(clampedMarginX)
+            )
+
+            val isCarriageReturnJump = carriageReturnToken != lastHandledCarriageReturnToken ||
+                (hasInitialMotorAnchor && clampedX < motorXAnim.targetValue - with(density) { 36.dp.toPx() })
+            lastHandledCarriageReturnToken = carriageReturnToken
+
+            if (!hasInitialMotorAnchor) {
+                hasInitialMotorAnchor = true
+                motorXAnim.snapTo(clampedX)
+                return@LaunchedEffect
+            }
+
+            if (scrollState.isScrollInProgress) {
+                motorXJob?.cancel()
+                motorXAnim.snapTo(clampedX)
+                return@LaunchedEffect
+            }
+
+            val xSpec = when {
+                reducedMotion -> tween<Float>(durationMillis = 55)
+                isCarriageReturnJump -> spring(dampingRatio = 0.72f, stiffness = 580f)
+                else -> spring(dampingRatio = 0.85f, stiffness = 1480f)
+            }
+
+            if (abs(motorXAnim.targetValue - clampedX) > 0.5f) {
+                motorXJob?.cancel()
+                motorXJob = animScope.launch {
+                    motorXAnim.animateTo(clampedX, animationSpec = xSpec)
+                }
+            }
+        }
+
+        // LED 1 (Red/Coral ~90ms) + T-Hammer snap (~42ms up, ~60ms rebound) via conflated jobs
+        LaunchedEffect(strikeTriggerToken) {
+            if (strikeTriggerToken <= 0) return@LaunchedEffect
+            redLedJob?.cancel()
+            redLedJob = animScope.launch {
+                redLedAnim.snapTo(1f)
+                redLedAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
+                )
+            }
+            if (!reducedMotion) {
+                hammerJob?.cancel()
+                hammerJob = animScope.launch {
+                    hammerStrikeAnim.snapTo(0.10f)
+                    hammerStrikeAnim.animateTo(
+                        targetValue = 1.04f,
+                        animationSpec = tween(durationMillis = 40, easing = FastOutLinearInEasing)
+                    )
+                    hammerStrikeAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 1280f)
+                    )
+                }
+                impactJob?.cancel()
+                impactJob = animScope.launch {
+                    impactPulseAnim.snapTo(1f)
+                    impactPulseAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+        }
+
+        // LED 2 (Amber ~300ms) on carriage return (Enter / line wrap) or auto-save
+        LaunchedEffect(carriageReturnToken, autosavePulseToken) {
+            if (carriageReturnToken <= 0 && autosavePulseToken <= 0) return@LaunchedEffect
+            amberLedJob?.cancel()
+            amberLedJob = animScope.launch {
+                amberLedAnim.snapTo(1f)
+                amberLedAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                )
+            }
+        }
+
+        // Lamp glow + LED 3 brief confirmation pulse when lamp toggles ON/OFF
+        LaunchedEffect(lampOn) {
+            lampGlowJob?.cancel()
+            lampGlowJob = animScope.launch {
+                lampProgressAnim.animateTo(
+                    targetValue = if (lampOn) 1f else 0f,
+                    animationSpec = tween(
+                        durationMillis = if (reducedMotion) 60 else 280,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            }
+            if (lampOn != lastLampOn) {
+                lastLampOn = lampOn
+                greenLedJob?.cancel()
+                greenLedJob = animScope.launch {
+                    greenPulseAnim.snapTo(1f)
+                    greenPulseAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+        }
+
         val paperBasePrimary = if (colors.isDark && !lampOn) {
-            // Calm off-white cream tone when lamp is switched off in dark mode
             paperStyle.paperPrimary.copy(alpha = 0.94f)
         } else {
             paperStyle.paperPrimary
         }
         val paperBaseSecondary = paperStyle.paperSecondary
 
-        val paperShape = RoundedCornerShape(
-            topStart = 12.dp,
-            topEnd = 12.dp,
-            bottomStart = 18.dp,
-            bottomEnd = 18.dp
-        )
+        fun computeFoldProgress(paperTopInStage: Float): Float {
+            val nearTop = (1f - ((paperTopInStage - minPaperTopPx) / nearTopRampPx)).coerceIn(0f, 1f)
+            val scrolled = (scrollState.value.toFloat() / foldScrollRangePx).coerceIn(0f, 1f)
+            return maxOf(nearTop * 0.52f, scrolled).coerceIn(0f, 1f)
+        }
 
-        // Centered gravity-curved cream/off-white paper sheet (0.88f width, max 420.dp)
+        // Layer 1: Tucked back-flap peeking above the top accordion fold crest (unclipped by front paper)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (size.width <= 1f || size.height <= 1f) return@Canvas
+            val pCoords = paperCoords ?: return@Canvas
+            val sCoords = stageCoords ?: return@Canvas
+            if (!pCoords.isAttached || !sCoords.isAttached || latestPaperSize.width <= 0) return@Canvas
+
+            val paperTopLeftInStage = sCoords.localPositionOf(pCoords, Offset.Zero)
+            val foldProgress = computeFoldProgress(paperTopLeftInStage.y)
+            val flapPeepPx = 18.dp.toPx() * foldProgress
+            if (flapPeepPx < 1.5f) return@Canvas
+
+            val pw = latestPaperSize.width.toFloat()
+            val foldArchPx = 6.dp.toPx() * foldProgress
+            val crestY = paperTopLeftInStage.y + foldArchPx
+            val flapTopY = (crestY - flapPeepPx).coerceAtLeast(2.dp.toPx())
+            val taperInset = (pw * 0.044f) * foldProgress
+
+            backFlapPath.reset()
+            backFlapPath.moveTo(paperTopLeftInStage.x + taperInset, flapTopY + 3.dp.toPx())
+            backFlapPath.quadraticTo(
+                paperTopLeftInStage.x + pw * 0.5f,
+                flapTopY - 2.dp.toPx() * foldProgress,
+                paperTopLeftInStage.x + pw - taperInset,
+                flapTopY + 3.dp.toPx()
+            )
+            backFlapPath.lineTo(paperTopLeftInStage.x + pw - 1.5.dp.toPx(), crestY + 8.dp.toPx())
+            backFlapPath.lineTo(paperTopLeftInStage.x + 1.5.dp.toPx(), crestY + 8.dp.toPx())
+            backFlapPath.close()
+
+            val flapEndY = (crestY + 8.dp.toPx()).coerceAtLeast(flapTopY + 1f)
+            drawPath(
+                path = backFlapPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        paperStyle.paperSecondary.copy(alpha = 0.85f),
+                        paperStyle.paperSecondary
+                    ),
+                    startY = flapTopY,
+                    endY = flapEndY
+                )
+            )
+            // Darker tucked-back paper shadow + horizontal crease shadow band
+            drawPath(
+                path = backFlapPath,
+                brush = Brush.verticalGradient(
+                    0.00f to Color.Black.copy(alpha = (if (colors.isDark) 0.24f else 0.14f) * foldProgress),
+                    0.45f to Color.Black.copy(alpha = (if (colors.isDark) 0.36f else 0.20f) * foldProgress),
+                    1.00f to Color.Black.copy(alpha = (if (colors.isDark) 0.62f else 0.38f) * foldProgress),
+                    startY = flapTopY,
+                    endY = flapEndY
+                )
+            )
+        }
+
+        // Layer 2: Dynamic Cream Paper Sheet positioned strictly in the layout phase (zero recomposition)
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .widthIn(max = 420.dp)
-                .fillMaxHeight()
-                .padding(top = 4.dp, bottom = 10.dp)
+                .layout { measurable, constraints ->
+                    val minTop = minPaperTopPx.coerceAtMost(paperTopMaxBound)
+                    val topPx = if (hasInitialPaperAnchor) {
+                        paperTopYAnim.value.coerceIn(minTop, paperTopMaxBound).roundToInt()
+                    } else {
+                        minTop.roundToInt()
+                    }
+                    val bottomPx = paperBottomYInStage.roundToInt().coerceAtLeast(topPx + 1)
+                    val sheetHeightPx = (bottomPx - topPx).coerceAtLeast(1)
+                    val sheetWidthPx = minOf(
+                        (constraints.maxWidth * 0.88f).roundToInt(),
+                        maxPaperWidthPx.roundToInt()
+                    ).coerceAtLeast(1)
+                    val placeable = measurable.measure(
+                        Constraints.fixed(width = sheetWidthPx, height = sheetHeightPx)
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        val leftPx = ((constraints.maxWidth - sheetWidthPx) / 2).coerceAtLeast(0)
+                        placeable.placeRelative(leftPx, topPx)
+                    }
+                }
                 .onSizeChanged {
-                    paperSize = it
+                    latestPaperSize = it
                     onPaperSizeChanged(it)
                 }
                 .onGloballyPositioned {
@@ -277,34 +524,37 @@ fun MinimalTypewriterStage(
                     onPaperPositioned(it)
                 }
                 .graphicsLayer {
-                    val scrollFrac = if (scrollState.maxValue > 0) {
-                        (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    transformOrigin = TransformOrigin(0.5f, 0.72f)
-                    rotationX = if (reducedMotion) 0f else (-1.6f - scrollFrac * 1.8f)
+                    val scrollFrac = (scrollState.value.toFloat() / foldScrollRangePx).coerceIn(0f, 1f)
+                    alpha = if (hasInitialPaperAnchor) 1f else 0f
+                    transformOrigin = TransformOrigin(0.5f, 0.75f)
+                    rotationX = if (reducedMotion) 0f else (-1.4f - scrollFrac * 1.4f)
                     cameraDistance = 14f * density.density
                 }
-                .drawBehind {
+                .drawWithCache {
                     val corner = CornerRadius(18.dp.toPx(), 18.dp.toPx())
-                    // Deep studio drop shadow expanding softly at the gravity-drooped bottom
-                    drawRoundRect(
-                        color = colors.paperSheetEdgeShadow.copy(
-                            alpha = if (colors.isDark) 0.60f else 0.22f
-                        ),
-                        topLeft = Offset(-6.dp.toPx(), 10.dp.toPx()),
-                        size = Size(size.width + 12.dp.toPx(), size.height + 2.dp.toPx()),
-                        cornerRadius = corner
+                    val shadowColorOuter = colors.paperSheetEdgeShadow.copy(
+                        alpha = if (colors.isDark) 0.60f else 0.22f
                     )
-                    drawRoundRect(
-                        color = colors.paperSheetEdgeShadow.copy(
-                            alpha = if (colors.isDark) 0.72f else 0.30f
-                        ),
-                        topLeft = Offset(1.dp.toPx(), 3.dp.toPx()),
-                        size = Size((size.width - 2.dp.toPx()).coerceAtLeast(1f), size.height),
-                        cornerRadius = corner
+                    val shadowColorInner = colors.paperSheetEdgeShadow.copy(
+                        alpha = if (colors.isDark) 0.72f else 0.30f
                     )
+                    val paperGradient = Brush.verticalGradient(
+                        colors = listOf(paperBasePrimary, paperBaseSecondary)
+                    )
+                    onDrawBehind {
+                        drawRoundRect(
+                            color = shadowColorOuter,
+                            topLeft = Offset(-6.dp.toPx(), 10.dp.toPx()),
+                            size = Size(size.width + 12.dp.toPx(), size.height + 2.dp.toPx()),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = shadowColorInner,
+                            topLeft = Offset(1.dp.toPx(), 3.dp.toPx()),
+                            size = Size((size.width - 2.dp.toPx()).coerceAtLeast(1f), size.height),
+                            cornerRadius = corner
+                        )
+                    }
                 }
                 .clip(paperShape)
                 .background(
@@ -319,36 +569,48 @@ fun MinimalTypewriterStage(
                 grainAlpha = paperStyle.grainAlpha * 0.85f
             )
 
-            // Paper surface details + upward warm lamp spotlight + typing hammer + subtle caret
+            // Paper-interior upward warm lamp spotlight, impact pulse & subtle caret alignment tick
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                if (w <= 1f || h <= 1f) return@Canvas
+
                 PaperSurfaceRenderer.drawPaperEdgeShading(
                     drawScope = this,
                     style = paperStyle,
                     isDarkContext = colors.isDark
                 )
 
-                val w = size.width
-                val h = size.height
-                val motorX = motorXAnim.value.coerceIn(18.dp.toPx(), (w - 18.dp.toPx()).coerceAtLeast(18.dp.toPx()))
-                val railY = railYAnim.value.coerceIn(minRailYPx, (h - 40.dp.toPx()).coerceAtLeast(minRailYPx))
+                val pCoords = paperCoords
+                val sCoords = stageCoords
+                val paperTopInStage = if (pCoords != null && sCoords != null && pCoords.isAttached && sCoords.isAttached) {
+                    sCoords.localPositionOf(pCoords, Offset.Zero).y
+                } else {
+                    paperTopYAnim.value
+                }
+                val minRailInPaper = minOf(24.dp.toPx(), h)
+                val railYInPaper = (fixedRailYInStage - paperTopInStage).coerceIn(minRailInPaper, h)
+                val minBaselineInPaper = minOf(12.dp.toPx(), railYInPaper)
+                val baselineYInPaper = (fixedBaselineYInStage - paperTopInStage).coerceIn(minBaselineInPaper, railYInPaper)
+                val clampedMarginX = minOf(marginXPx, w * 0.5f)
+                val motorX = motorXAnim.value.coerceIn(clampedMarginX, (w - clampedMarginX).coerceAtLeast(clampedMarginX))
 
                 // 1. Warm lamp spotlight cone cast upward from the 3-LED typing motor
+                val lampProgress = lampProgressAnim.value.coerceIn(0f, 1f)
                 if (lampProgress > 0.01f) {
                     if (colors.isDark) {
-                        drawRect(
-                            color = Color(0xFF0A0907).copy(alpha = 0.28f * lampProgress)
-                        )
+                        drawRect(color = Color(0xFF0A0907).copy(alpha = 0.28f * lampProgress))
                     }
 
-                    val lampOrigin = Offset(motorX, (railY - 12.dp.toPx()).coerceAtLeast(0f))
-                    val lampRadius = (h * 0.78f).coerceAtLeast(240.dp.toPx())
-                    val halfTopSpread = w * 0.62f
+                    val lampOrigin = Offset(motorX, (railYInPaper - motorHeightPx * 0.4f).coerceAtLeast(0f))
+                    val lampRadius = (h * 0.82f).coerceAtLeast(240.dp.toPx())
+                    val halfTopSpread = w * 0.65f
 
                     lampConePath.reset()
-                    lampConePath.moveTo(lampOrigin.x - 22.dp.toPx(), lampOrigin.y + 4.dp.toPx())
-                    lampConePath.lineTo((lampOrigin.x - halfTopSpread), 0f)
-                    lampConePath.lineTo((lampOrigin.x + halfTopSpread), 0f)
-                    lampConePath.lineTo(lampOrigin.x + 22.dp.toPx(), lampOrigin.y + 4.dp.toPx())
+                    lampConePath.moveTo(lampOrigin.x - 24.dp.toPx(), lampOrigin.y + 4.dp.toPx())
+                    lampConePath.lineTo(lampOrigin.x - halfTopSpread, 0f)
+                    lampConePath.lineTo(lampOrigin.x + halfTopSpread, 0f)
+                    lampConePath.lineTo(lampOrigin.x + 24.dp.toPx(), lampOrigin.y + 4.dp.toPx())
                     lampConePath.close()
 
                     drawPath(
@@ -362,345 +624,450 @@ fun MinimalTypewriterStage(
                         )
                     )
                 } else if (colors.isDark) {
-                    // Muted calm ambient shade when lamp is toggled OFF
                     drawRect(color = Color(0xFF0D0B09).copy(alpha = 0.08f))
                 }
 
-                // 2. Slim metallic typing hammer extending upward from motor top-center to active character
-                val strikeProgress = hammerStrikeAnim.value.coerceIn(0f, 1.12f)
-                val motorTopY = railY - 11.dp.toPx()
-                val restTipY = (motorTopY - 4.dp.toPx()).coerceAtLeast(0f)
-                val strikeTargetY = (caretBottomInPaper - caretLineHeightPx * 0.22f)
-                    .coerceIn(8.dp.toPx(), (railY - 2.dp.toPx()).coerceAtLeast(8.dp.toPx()))
-                val currentTipY = restTipY + (strikeTargetY - restTipY) * strikeProgress
-
-                val armBaseLeft = Offset(motorX - 3.2.dp.toPx(), motorTopY + 3.dp.toPx())
-                val armBaseRight = Offset(motorX + 3.2.dp.toPx(), motorTopY + 3.dp.toPx())
-                val armTipCenter = Offset(motorX, currentTipY)
-
-                if (strikeProgress > 0.02f) {
-                    // Slim tapered steel shaft
-                    drawLine(
-                        color = Color(0xFF1F2126).copy(alpha = 0.45f + 0.45f * strikeProgress),
-                        start = Offset(motorX, motorTopY + 2.dp.toPx()),
-                        end = armTipCenter,
-                        strokeWidth = 2.4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Color(0xFFB8B4AA).copy(alpha = 0.55f + 0.40f * strikeProgress),
-                        start = Offset(motorX - 0.5.dp.toPx(), motorTopY + 2.dp.toPx()),
-                        end = Offset(motorX - 0.3.dp.toPx(), currentTipY),
-                        strokeWidth = 1.0.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    // Compact striker head slug
-                    drawRoundRect(
-                        color = Color(0xFF2B2D33),
-                        topLeft = Offset(motorX - 3.0.dp.toPx(), currentTipY - 2.4.dp.toPx()),
-                        size = Size(6.0.dp.toPx(), 4.2.dp.toPx()),
-                        cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
-                    )
-                } else {
-                    // Dormant typebar tip resting neatly at top-center of motor
-                    drawLine(
-                        color = Color(0xFF2C2E33),
-                        start = armBaseLeft,
-                        end = Offset(motorX, restTipY),
-                        strokeWidth = 1.4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Color(0xFF2C2E33),
-                        start = armBaseRight,
-                        end = Offset(motorX, restTipY),
-                        strokeWidth = 1.4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // Impact pulse bloom right at the typed character coordinate
+                // 2. Impact pulse bloom right at the typed character coordinate on the fixed baseline
                 val impactAlpha = impactPulseAnim.value.coerceIn(0f, 1f)
                 if (impactAlpha > 0.03f) {
-                    val pulseR = 6.dp.toPx() + (1f - impactAlpha) * 8.dp.toPx()
+                    val minStrikeY = minOf(8.dp.toPx(), railYInPaper)
+                    val strikeY = (baselineYInPaper - caretLineHeightPx * 0.25f).coerceIn(minStrikeY, railYInPaper)
+                    val pulseR = 6.dp.toPx() + (1f - impactAlpha) * 9.dp.toPx()
                     drawCircle(
                         brush = Brush.radialGradient(
-                            0.0f to colors.capsuleAccent.copy(alpha = 0.42f * impactAlpha),
+                            0.0f to Color(0xFFFF6E5E).copy(alpha = 0.36f * impactAlpha),
                             0.55f to colors.spotlightCore.copy(alpha = 0.20f * impactAlpha),
                             1.0f to Color.Transparent,
-                            center = Offset(motorX, strikeTargetY),
+                            center = Offset(motorX, strikeY),
                             radius = pulseR
                         ),
                         radius = pulseR,
-                        center = Offset(motorX, strikeTargetY)
+                        center = Offset(motorX, strikeY)
                     )
                 }
 
-                // Subtle thin caret alignment tick (clearer during selection or while focused)
-                if (isFocused || isSelectionActive) {
-                    val caretAlpha = if (isSelectionActive) 0.85f else 0.58f
-                    val topY = caretTopInPaper.coerceIn(4.dp.toPx(), (h - 12.dp.toPx()).coerceAtLeast(4.dp.toPx()))
-                    val botY = caretBottomInPaper.coerceIn(topY + 8.dp.toPx(), (h - 4.dp.toPx()).coerceAtLeast(topY + 8.dp.toPx()))
+                // 3. Subtle thin caret alignment tick (clearer during selection or while focused)
+                if (hasValidCaretLayout && (isFocused || isSelectionActive)) {
+                    val caretX = caretXInContent.coerceIn(clampedMarginX, (w - clampedMarginX).coerceAtLeast(clampedMarginX))
+                    val scrolledBotY = caretBottomInContent - scrollState.value.toFloat()
+                    val scrolledTopY = caretTopInContent - scrollState.value.toFloat()
+                    val minTopPad = minOf(4.dp.toPx(), h)
+                    val maxTopPad = (h - 12.dp.toPx()).coerceAtLeast(minTopPad)
+                    val topY = scrolledTopY.coerceIn(minTopPad, maxTopPad)
+                    val minBotY = minOf(topY + 8.dp.toPx(), h)
+                    val botY = scrolledBotY.coerceIn(minBotY, h)
+                    val caretAlpha = if (isSelectionActive) 0.85f else 0.52f
                     drawLine(
                         color = colors.caretColor.copy(alpha = caretAlpha),
-                        start = Offset(caretXInPaper, topY),
-                        end = Offset(caretXInPaper, botY),
+                        start = Offset(caretX, topY),
+                        end = Offset(caretX, botY),
                         strokeWidth = 1.6.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
             }
 
-            // Scrollable editorial fields container
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned(onPaperContentPositioned)
-            ) {
+            // Scrollable editorial fields container (clipped strictly to text content viewport)
+            CompositionLocalProvider(LocalBringIntoViewSpec provides noOpBringIntoViewSpec) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(bottom = 104.dp)
+                        .clipToBounds()
+                        .onGloballyPositioned(onPaperContentPositioned)
                 ) {
-                    paperContent()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                    ) {
+                        paperContent()
+                    }
                 }
             }
 
-            // Gravity-curved lower droop shading overlay (below the rail) + crisp bottom edge
-            Canvas(
+            // Prominent convex top accordion fold lip + lower gravity droop shading
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawWithContent {
-                        drawContent()
-                    }
-            ) {
-                val w = size.width
-                val h = size.height
-                val railY = railYAnim.value.coerceIn(minRailYPx, (h - 40.dp.toPx()).coerceAtLeast(minRailYPx))
-
-                // Curved droop band right below the rail simulating paper bending forward under gravity
-                val droopStart = (railY + 8.dp.toPx()).coerceAtMost(h)
-                val droopHeight = (h - droopStart).coerceAtLeast(0f)
-                if (droopHeight > 4f) {
-                    val archSag = 10.dp.toPx().coerceAtMost(droopHeight * 0.28f)
-                    droopCurvePath.reset()
-                    droopCurvePath.moveTo(0f, droopStart)
-                    droopCurvePath.quadraticTo(w * 0.5f, droopStart + archSag, w, droopStart)
-                    droopCurvePath.lineTo(w, h)
-                    droopCurvePath.lineTo(0f, h)
-                    droopCurvePath.close()
-
-                    drawPath(
-                        path = droopCurvePath,
-                        brush = Brush.verticalGradient(
-                            0.0f to colors.paperInkPrimary.copy(alpha = 0.08f),
-                            0.24f to Color.White.copy(alpha = 0.14f),
-                            0.65f to Color.Transparent,
-                            1.0f to colors.paperInkSecondary.copy(alpha = 0.18f),
-                            startY = droopStart,
-                            endY = h
+                    .drawWithCache {
+                        val bottomVignetteH = 22.dp.toPx().coerceIn(1f, (size.height * 0.22f).coerceAtLeast(1f))
+                        val vigStartY = (size.height - bottomVignetteH).coerceAtLeast(0f)
+                        val bottomVignetteBrush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, colors.paperInkPrimary.copy(alpha = 0.14f)),
+                            startY = vigStartY,
+                            endY = size.height.coerceAtLeast(vigStartY + 1f)
                         )
-                    )
-                }
+                        onDrawWithContent {
+                            drawContent()
+                            val w = size.width
+                            val h = size.height
+                            if (w <= 1f || h <= 1f) return@onDrawWithContent
 
-                // Soft underside bottom-edge shadow curve
-                val bottomVignetteH = 24.dp.toPx().coerceAtMost(h * 0.22f)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, colors.paperInkPrimary.copy(alpha = 0.13f)),
-                        startY = (h - bottomVignetteH).coerceAtLeast(0f),
-                        endY = h
-                    ),
-                    topLeft = Offset(0f, (h - bottomVignetteH).coerceAtLeast(0f)),
-                    size = Size(w, bottomVignetteH)
-                )
-            }
-        }
-
-        // Full-stage overlay: Horizontal Black Rail + Sliding 3-LED Typing Motor (spans paper width + end caps)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val sCoords = stageCoords ?: return@Canvas
-            val pCoords = paperCoords ?: return@Canvas
-            if (!sCoords.isAttached || !pCoords.isAttached || paperSize.width <= 0) return@Canvas
-
-            val paperTopLeftInStage = sCoords.localPositionOf(pCoords, Offset.Zero)
-            val paperW = paperSize.width.toFloat()
-            val railYInStage = paperTopLeftInStage.y +
-                railYAnim.value.coerceIn(minRailYPx, (paperSize.height - 40.dp.toPx()).coerceAtLeast(minRailYPx))
-            val motorXInStage = paperTopLeftInStage.x +
-                motorXAnim.value.coerceIn(marginXPx, (paperW - marginXPx).coerceAtLeast(marginXPx))
-
-            val railLeft = (paperTopLeftInStage.x - 10.dp.toPx()).coerceAtLeast(6.dp.toPx())
-            val railRight = (paperTopLeftInStage.x + paperW + 10.dp.toPx()).coerceAtMost(size.width - 6.dp.toPx())
-            val railThickness = 5.5.dp.toPx()
-
-            // Soft drop shadow beneath the horizontal black rail
-            drawLine(
-                color = Color.Black.copy(alpha = 0.36f),
-                start = Offset(railLeft, railYInStage + 2.dp.toPx()),
-                end = Offset(railRight, railYInStage + 2.dp.toPx()),
-                strokeWidth = railThickness + 1.5.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-
-            // Sleek horizontal black metal rail with subtle specular top edge & rounded end-caps
-            drawLine(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF2D2F34), Color(0xFF0E0F12), Color(0xFF050507)),
-                    startY = railYInStage - railThickness * 0.5f,
-                    endY = railYInStage + railThickness * 0.5f
-                ),
-                start = Offset(railLeft, railYInStage),
-                end = Offset(railRight, railYInStage),
-                strokeWidth = railThickness,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color.White.copy(alpha = 0.14f),
-                start = Offset(railLeft + 4.dp.toPx(), railYInStage - railThickness * 0.30f),
-                end = Offset(railRight - 4.dp.toPx(), railYInStage - railThickness * 0.30f),
-                strokeWidth = 0.8.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-
-            // End-cap rings
-            val capRadius = 3.5.dp.toPx()
-            drawCircle(color = Color(0xFF222429), radius = capRadius, center = Offset(railLeft, railYInStage))
-            drawCircle(color = Color(0xFF222429), radius = capRadius, center = Offset(railRight, railYInStage))
-
-            // Sliding 3-LED Typing Motor (compact rounded pill carriage)
-            val motorW = 58.dp.toPx()
-            val motorH = 22.dp.toPx()
-            val motorLeft = motorXInStage - motorW * 0.5f
-            val motorTop = railYInStage - motorH * 0.5f
-            val motorRadius = CornerRadius(motorH * 0.5f, motorH * 0.5f)
-
-            // Motor shadow
-            drawRoundRect(
-                color = Color.Black.copy(alpha = 0.45f),
-                topLeft = Offset(motorLeft, motorTop + 2.5.dp.toPx()),
-                size = Size(motorW, motorH),
-                cornerRadius = motorRadius
-            )
-
-            // Motor matte obsidian body
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF2E3036), Color(0xFF141519), Color(0xFF0A0B0D)),
-                    startY = motorTop,
-                    endY = motorTop + motorH
-                ),
-                topLeft = Offset(motorLeft, motorTop),
-                size = Size(motorW, motorH),
-                cornerRadius = motorRadius
-            )
-
-            // Crisp metallic rim
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.16f),
-                topLeft = Offset(motorLeft, motorTop),
-                size = Size(motorW, motorH),
-                cornerRadius = motorRadius,
-                style = Stroke(width = 0.9.dp.toPx())
-            )
-
-            // 3 tiny circular LED dots on the face of the typing motor
-            val ledSpacing = 8.5.dp.toPx()
-            val ledRadius = 1.9.dp.toPx()
-            val ledGlowRadius = 6.5.dp.toPx()
-            for (idx in -1..1) {
-                val lx = motorXInStage + idx * ledSpacing
-                val ly = railYInStage
-                val ledCenter = Offset(lx, ly)
-
-                if (lampProgress > 0.03f) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFFFD882).copy(alpha = 0.78f * lampProgress),
-                                Color(0xFFFF9F2E).copy(alpha = 0.25f * lampProgress),
-                                Color.Transparent
-                            ),
-                            center = ledCenter,
-                            radius = ledGlowRadius
-                        ),
-                        radius = ledGlowRadius,
-                        center = ledCenter
-                    )
-                }
-
-                // Dormant / lit LED core
-                drawCircle(
-                    color = if (lampProgress > 0.03f) {
-                        Color(0xFF3E352A).copy(alpha = 1f - lampProgress * 0.7f)
-                    } else {
-                        Color(0xFF3A3C42)
-                    },
-                    radius = ledRadius,
-                    center = ledCenter
-                )
-                if (lampProgress > 0.03f) {
-                    drawCircle(
-                        color = Color(0xFFFFECC2).copy(alpha = (0.35f + 0.65f * lampProgress).coerceIn(0f, 1f)),
-                        radius = ledRadius,
-                        center = ledCenter
-                    )
-                }
-            }
-        }
-
-        // Clickable hit target aligned dynamically over the sliding Typing Motor to toggle Lamp Light
-        if (stageCoords != null && paperCoords != null && paperSize.width > 0) {
-            val sCoords = stageCoords!!
-            val pCoords = paperCoords!!
-            if (sCoords.isAttached && pCoords.isAttached) {
-                val paperTopLeftInStage = sCoords.localPositionOf(pCoords, Offset.Zero)
-                val paperW = paperSize.width.toFloat()
-                val hitW = 72.dp
-                val hitH = 40.dp
-                val hitWPx = with(density) { hitW.toPx() }
-                val hitHPx = with(density) { hitH.toPx() }
-                val motorInteraction = remember { MutableInteractionSource() }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset {
-                            val mx = paperTopLeftInStage.x + motorXAnim.value.coerceIn(
-                                marginXPx,
-                                (paperW - marginXPx).coerceAtLeast(marginXPx)
-                            )
-                            val ry = paperTopLeftInStage.y + railYAnim.value.coerceIn(
-                                minRailYPx,
-                                (paperSize.height - 40.dp.toPx()).coerceAtLeast(minRailYPx)
-                            )
-                            IntOffset(
-                                x = (mx - hitWPx * 0.5f).roundToInt(),
-                                y = (ry - hitHPx * 0.5f).roundToInt()
-                            )
-                        }
-                        .size(width = hitW, height = hitH)
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(
-                            interactionSource = motorInteraction,
-                            indication = null,
-                            role = Role.Switch,
-                            onClick = {
-                                hapticEngine.trigger(TypewriterHapticEvent.CONTROL_DETENT)
-                                onToggleLamp()
-                            }
-                        )
-                        .semantics {
-                            contentDescription = if (lampOn) {
-                                "Turn typing motor lamp off"
+                            val pCoords = paperCoords
+                            val sCoords = stageCoords
+                            val paperTopInStage = if (pCoords != null && sCoords != null && pCoords.isAttached && sCoords.isAttached) {
+                                sCoords.localPositionOf(pCoords, Offset.Zero).y
                             } else {
-                                "Turn typing motor lamp on"
+                                paperTopYAnim.value
+                            }
+                            val foldProgress = computeFoldProgress(paperTopInStage)
+                            val minRailInPaper = minOf(24.dp.toPx(), h)
+                            val railYInPaper = (fixedRailYInStage - paperTopInStage).coerceIn(minRailInPaper, h)
+
+                            // Prominent convex curved crest/lip along the top edge (~22.dp cylindrical gradient band)
+                            if (foldProgress > 0.02f) {
+                                val maxBandH = (h * 0.28f).coerceAtLeast(2f)
+                                val bandHeight = (24.dp.toPx() * (0.45f + 0.55f * foldProgress)).coerceIn(2f, maxBandH)
+                                val archLift = (5.dp.toPx() * foldProgress).coerceIn(0f, (bandHeight * 0.35f).coerceAtLeast(0f))
+
+                                foldCrestPath.reset()
+                                foldCrestPath.moveTo(0f, archLift)
+                                foldCrestPath.quadraticTo(w * 0.5f, 0f, w, archLift)
+                                foldCrestPath.lineTo(w, bandHeight)
+                                foldCrestPath.quadraticTo(w * 0.5f, bandHeight - archLift * 0.3f, 0f, bandHeight)
+                                foldCrestPath.close()
+
+                                drawPath(
+                                    path = foldCrestPath,
+                                    brush = Brush.verticalGradient(
+                                        0.00f to Color.Black.copy(alpha = (if (colors.isDark) 0.28f else 0.18f) * foldProgress),
+                                        0.20f to Color.White.copy(alpha = 0.44f * foldProgress),
+                                        0.48f to paperStyle.paperPrimary.copy(alpha = 0.20f * foldProgress),
+                                        0.74f to colors.paperInkPrimary.copy(alpha = 0.14f * foldProgress),
+                                        1.00f to Color.Transparent,
+                                        startY = 0f,
+                                        endY = bandHeight.coerceAtLeast(1f)
+                                    )
+                                )
+
+                                // Specular curved ridge line at the convex fold peak
+                                val safeCorner = minOf(8.dp.toPx(), w * 0.4f)
+                                foldCrestPath.reset()
+                                foldCrestPath.moveTo(safeCorner, archLift)
+                                foldCrestPath.quadraticTo(w * 0.5f, 0.8.dp.toPx(), w - safeCorner, archLift)
+                                drawPath(
+                                    path = foldCrestPath,
+                                    color = Color.White.copy(alpha = 0.42f * foldProgress),
+                                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
+
+                            // Bottom Edge Gravity Droop shading below the fixed rail
+                            val droopStart = (railYInPaper + rodThicknessPx * 0.45f).coerceIn(0f, h)
+                            val droopHeight = (h - droopStart).coerceAtLeast(0f)
+                            if (droopHeight > 4f) {
+                                val archSag = 8.dp.toPx().coerceIn(0f, (droopHeight * 0.26f).coerceAtLeast(0f))
+                                droopCurvePath.reset()
+                                droopCurvePath.moveTo(0f, droopStart)
+                                droopCurvePath.quadraticTo(w * 0.5f, droopStart + archSag, w, droopStart)
+                                droopCurvePath.lineTo(w, h)
+                                droopCurvePath.lineTo(0f, h)
+                                droopCurvePath.close()
+
+                                drawPath(
+                                    path = droopCurvePath,
+                                    brush = Brush.verticalGradient(
+                                        0.0f to colors.paperInkPrimary.copy(alpha = 0.08f),
+                                        0.26f to Color.White.copy(alpha = 0.14f),
+                                        0.65f to Color.Transparent,
+                                        1.0f to colors.paperInkSecondary.copy(alpha = 0.16f),
+                                        startY = droopStart,
+                                        endY = h.coerceAtLeast(droopStart + 1f)
+                                    )
+                                )
+                            }
+
+                            drawRect(
+                                brush = bottomVignetteBrush,
+                                topLeft = Offset(0f, vigStartY),
+                                size = Size(w, bottomVignetteH)
+                            )
+                        }
+                    }
+            )
+        }
+
+        // Layer 3: Fixed Cylindrical Metallic Rod + T-Shaped Hammer + Sliding 3-LED Typing Motor (cached brushes)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val railY = fixedRailYInStage
+                    val railLeft = 6.dp.toPx()
+                    val railRight = (size.width - 6.dp.toPx()).coerceAtLeast(railLeft + 24f)
+                    val rodTop = railY - rodThicknessPx * 0.5f
+                    val rodBottom = railY + rodThicknessPx * 0.5f
+
+                    val rodShadowBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = if (colors.isDark) 0.52f else 0.34f),
+                            Color.Black.copy(alpha = if (colors.isDark) 0.20f else 0.12f),
+                            Color.Transparent
+                        ),
+                        startY = rodBottom - 1.dp.toPx(),
+                        endY = rodBottom + 6.dp.toPx()
+                    )
+
+                    val specMid1 = if (colors.isDark) Color(0xFF5A5A60) else Color(0xFF727278)
+                    val specPeak = if (colors.isDark) Color(0xFF808088) else Color(0xFF9E9EA6)
+                    val specFade = if (colors.isDark) Color(0xFF28282C) else Color(0xFF34343A)
+                    val rodMetalBrush = Brush.verticalGradient(
+                        0.00f to Color(0xFF1E1E1E),
+                        0.18f to specMid1,
+                        0.30f to specPeak,
+                        0.44f to specFade,
+                        0.68f to Color(0xFF0E0E10),
+                        1.00f to Color(0xFF050505),
+                        startY = rodTop,
+                        endY = rodBottom.coerceAtLeast(rodTop + 1f)
+                    )
+
+                    val motorW = 72.dp.toPx()
+                    val motorH = motorHeightPx
+                    val motorTop = railY - motorH * 0.5f
+                    val motorRadius = CornerRadius(motorH * 0.5f, motorH * 0.5f)
+                    val motorBodyBrush = if (colors.isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF2E3036), Color(0xFF17181B), Color(0xFF0E0F12)),
+                            startY = motorTop,
+                            endY = motorTop + motorH
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFFF2ECE4), Color(0xFFE7DFD3), Color(0xFFDDD4C8)),
+                            startY = motorTop,
+                            endY = motorTop + motorH
+                        )
+                    }
+                    val motorRimColor = if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.14f)
+                    val motorShadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.54f else 0.32f)
+                    val socketRingColor = if (colors.isDark) Color(0xFF08090B) else Color(0xFFB7AEA2)
+
+                    onDrawBehind {
+                        if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
+                        val sCoords = stageCoords ?: return@onDrawBehind
+                        val pCoords = paperCoords ?: return@onDrawBehind
+                        if (!sCoords.isAttached || !pCoords.isAttached || latestPaperSize.width <= 0) return@onDrawBehind
+
+                        val paperTopLeftInStage = sCoords.localPositionOf(pCoords, Offset.Zero)
+                        val paperW = latestPaperSize.width.toFloat()
+                        val clampedMarginX = minOf(marginXPx, paperW * 0.5f)
+                        val motorXInStage = paperTopLeftInStage.x +
+                            motorXAnim.value.coerceIn(clampedMarginX, (paperW - clampedMarginX).coerceAtLeast(clampedMarginX))
+
+                        // 1. Soft cast shadow + 3D cylindrical metallic rod + end-caps
+                        drawRect(
+                            brush = rodShadowBrush,
+                            topLeft = Offset(railLeft, rodBottom - 1.dp.toPx()),
+                            size = Size(railRight - railLeft, 7.dp.toPx())
+                        )
+                        drawRoundRect(
+                            brush = rodMetalBrush,
+                            topLeft = Offset(railLeft, rodTop),
+                            size = Size(railRight - railLeft, rodThicknessPx),
+                            cornerRadius = CornerRadius(rodThicknessPx * 0.5f, rodThicknessPx * 0.5f)
+                        )
+                        val capW = 7.dp.toPx()
+                        drawRoundRect(
+                            color = Color(0xFF0B0B0D),
+                            topLeft = Offset(railLeft, rodTop - 0.5.dp.toPx()),
+                            size = Size(capW, rodThicknessPx + 1.dp.toPx()),
+                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF0B0B0D),
+                            topLeft = Offset(railRight - capW, rodTop - 0.5.dp.toPx()),
+                            size = Size(capW, rodThicknessPx + 1.dp.toPx()),
+                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                        )
+
+                        // 2. Guide Neck + T-Shaped Flat Metallic Hammer
+                        val motorLeft = motorXInStage - motorW * 0.5f
+                        val strikeProgress = hammerStrikeAnim.value.coerceIn(0f, 1.08f)
+                        val neckW = 10.dp.toPx()
+                        val neckH = 4.5.dp.toPx()
+                        val neckTop = motorTop - neckH + 1.dp.toPx()
+
+                        val restTipY = neckTop - 3.dp.toPx()
+                        val strikeTargetY = (fixedBaselineYInStage - caretLineHeightPx * 0.16f)
+                            .coerceAtMost(restTipY - 2.dp.toPx())
+                        val currentTipY = restTipY + (strikeTargetY - restTipY) * strikeProgress
+
+                        val stemWidth = 2.8.dp.toPx()
+                        drawLine(
+                            color = Color(0xFF3E4046),
+                            start = Offset(motorXInStage, motorTop + 2.dp.toPx()),
+                            end = Offset(motorXInStage, currentTipY),
+                            strokeWidth = stemWidth,
+                            cap = StrokeCap.Butt
+                        )
+                        drawLine(
+                            color = Color(0xFF8E9096),
+                            start = Offset(motorXInStage - 0.6.dp.toPx(), motorTop + 2.dp.toPx()),
+                            end = Offset(motorXInStage - 0.6.dp.toPx(), currentTipY),
+                            strokeWidth = 0.9.dp.toPx(),
+                            cap = StrokeCap.Butt
+                        )
+
+                        val tBarW = 11.5.dp.toPx()
+                        val tBarH = 3.2.dp.toPx()
+                        drawRoundRect(
+                            color = Color(0xFF2E3036),
+                            topLeft = Offset(motorXInStage - tBarW * 0.5f, currentTipY - tBarH * 0.5f),
+                            size = Size(tBarW, tBarH),
+                            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                        )
+                        drawLine(
+                            color = Color(0xFFA8A6A0),
+                            start = Offset(motorXInStage - tBarW * 0.45f, currentTipY - tBarH * 0.28f),
+                            end = Offset(motorXInStage + tBarW * 0.45f, currentTipY - tBarH * 0.28f),
+                            strokeWidth = 0.9.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+
+                        drawRoundRect(
+                            color = Color(0xFF3B3D44),
+                            topLeft = Offset(motorXInStage - neckW * 0.5f, neckTop),
+                            size = Size(neckW, neckH + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        )
+
+                        // 3. Sliding Pill-Shaped Typing Motor Body
+                        drawRoundRect(
+                            color = motorShadowColor,
+                            topLeft = Offset(motorLeft, motorTop + 3.dp.toPx()),
+                            size = Size(motorW, motorH),
+                            cornerRadius = motorRadius
+                        )
+                        drawRoundRect(
+                            brush = motorBodyBrush,
+                            topLeft = Offset(motorLeft, motorTop),
+                            size = Size(motorW, motorH),
+                            cornerRadius = motorRadius
+                        )
+                        drawRoundRect(
+                            color = motorRimColor,
+                            topLeft = Offset(motorLeft, motorTop),
+                            size = Size(motorW, motorH),
+                            cornerRadius = motorRadius,
+                            style = Stroke(width = 0.9.dp.toPx())
+                        )
+
+                        // 4. Functional 3-LED Status Indicators on left-center face
+                        val ledSpacing = 8.5.dp.toPx()
+                        val ledBaseX = motorXInStage - 14.dp.toPx()
+                        val ledRadius = 2.1.dp.toPx()
+                        val ledGlowRadius = 6.8.dp.toPx()
+
+                        fun drawStatusLed(
+                            cx: Float,
+                            activeColor: Color,
+                            dimColor: Color,
+                            intensity: Float
+                        ) {
+                            val center = Offset(cx, railY)
+                            val f = intensity.coerceIn(0f, 1f)
+                            drawCircle(
+                                color = socketRingColor,
+                                radius = ledRadius + 0.8.dp.toPx(),
+                                center = center
+                            )
+                            if (f > 0.03f) {
+                                drawCircle(
+                                    color = activeColor.copy(alpha = 0.24f * f),
+                                    radius = ledGlowRadius,
+                                    center = center
+                                )
+                            }
+                            drawCircle(
+                                color = dimColor,
+                                radius = ledRadius,
+                                center = center
+                            )
+                            if (f > 0.03f) {
+                                drawCircle(
+                                    color = activeColor.copy(alpha = (0.35f + 0.65f * f).coerceIn(0f, 1f)),
+                                    radius = ledRadius,
+                                    center = center
+                                )
                             }
                         }
+
+                        drawStatusLed(
+                            cx = ledBaseX,
+                            activeColor = Color(0xFFFF685B),
+                            dimColor = if (colors.isDark) Color(0xFF3E2626) else Color(0xFF9C8480),
+                            intensity = redLedAnim.value
+                        )
+                        drawStatusLed(
+                            cx = ledBaseX + ledSpacing,
+                            activeColor = Color(0xFFFFCA52),
+                            dimColor = if (colors.isDark) Color(0xFF3D3422) else Color(0xFF9C9076),
+                            intensity = amberLedAnim.value
+                        )
+                        val greenIntensity = if (lampOn) {
+                            (0.76f + 0.24f * greenPulseAnim.value).coerceIn(0f, 1f)
+                        } else {
+                            0.08f * greenPulseAnim.value
+                        }
+                        drawStatusLed(
+                            cx = ledBaseX + ledSpacing * 2f,
+                            activeColor = Color(0xFF4ADE80),
+                            dimColor = if (colors.isDark) Color(0xFF22362B) else Color(0xFF7D8E82),
+                            intensity = greenIntensity
+                        )
+                    }
+                }
+        )
+
+        // Clickable hit target aligned in placement phase over the sliding Typing Motor (never recomposes)
+        val hitW = 84.dp
+        val hitH = 44.dp
+        val hitWPx = with(density) { hitW.toPx() }
+        val hitHPx = with(density) { hitH.toPx() }
+        val motorInteraction = remember { MutableInteractionSource() }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset {
+                    val sCoords = stageCoords
+                    val pCoords = paperCoords
+                    val pw = latestPaperSize.width.toFloat()
+                    if (sCoords == null || pCoords == null || !sCoords.isAttached || !pCoords.isAttached || pw <= 0f) {
+                        IntOffset(-10000, -10000)
+                    } else {
+                        val paperTopLeftInStage = sCoords.localPositionOf(pCoords, Offset.Zero)
+                        val clampedMarginX = minOf(marginXPx, pw * 0.5f)
+                        val mx = paperTopLeftInStage.x + motorXAnim.value.coerceIn(
+                            clampedMarginX,
+                            (pw - clampedMarginX).coerceAtLeast(clampedMarginX)
+                        )
+                        IntOffset(
+                            x = (mx - hitWPx * 0.5f).roundToInt(),
+                            y = (fixedRailYInStage - hitHPx * 0.5f).roundToInt()
+                        )
+                    }
+                }
+                .size(width = hitW, height = hitH)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(
+                    interactionSource = motorInteraction,
+                    indication = null,
+                    role = Role.Switch,
+                    onClick = {
+                        hapticEngine.trigger(TypewriterHapticEvent.CONTROL_DETENT)
+                        onToggleLamp()
+                    }
                 )
-            }
-        }
+                .semantics {
+                    contentDescription = if (lampOn) {
+                        "Turn typing motor lamp off"
+                    } else {
+                        "Turn typing motor lamp on"
+                    }
+                }
+        )
     }
 }
 
