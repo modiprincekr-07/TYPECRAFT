@@ -12,11 +12,13 @@
   --env-text: #2B2014;
   --env-accent: #704B28;
   --seal-wax: #9E2124;
-  --seal-rim: #6B1214;
-  --seal-emblem: #F3D4C8;
-  --paper-bg: #F5EEDB;
+  --seal-rim: #651013;
+  --seal-emblem: #F6D9CE;
+  --seal-glow: #D94C3F;
+  --paper-bg: #F4EEDB;
+  --paper-bg2: #EBE2CA;
   --paper-border: #C4B494;
-  --ink-color: #241C14;
+  --ink-color: #1D1B18;
   --letter-font: "Courier New", Courier, monospace;
 }
 
@@ -29,7 +31,7 @@ html, body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background: radial-gradient(circle at 50% 35%, #2B231D 0%, #15110E 70%, #0D0A08 100%);
+  background: radial-gradient(circle at 50% 34%, #261F1A 0%, #14100D 68%, #0A0807 100%);
   color: #EDE4D3;
   font-family: "Courier New", Courier, monospace;
   overflow-x: hidden;
@@ -40,10 +42,22 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px 40px;
+  padding: 24px 16px 44px;
+  position: relative;
+}
+
+#motesCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .stage {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 460px;
   display: flex;
@@ -52,47 +66,49 @@ body {
 }
 
 .hint-banner {
-  font-size: 12px;
-  letter-spacing: 1.8px;
+  font-size: 11px;
+  letter-spacing: 2px;
   text-transform: uppercase;
-  color: rgba(237, 228, 211, 0.72);
+  color: rgba(237, 228, 211, 0.74);
   margin-bottom: 18px;
   text-align: center;
   min-height: 18px;
-  transition: opacity 0.4s ease;
+  transition: opacity 0.35s ease;
 }
 
 .envelope-scene {
   position: relative;
   width: 100%;
-  max-width: 390px;
-  height: 268px;
-  perspective: 1200px;
+  max-width: 392px;
+  height: 256px;
+  perspective: 1300px;
   cursor: pointer;
-  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), margin-top 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-  margin-top: 24px;
+  transition: margin-top 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+  margin-top: 22px;
 }
 
+.stage.extracted .envelope-scene,
 .stage.opened .envelope-scene {
-  margin-top: 240px;
+  margin-top: 268px;
   cursor: default;
 }
 
 .envelope-shadow {
   position: absolute;
-  inset: 14px 10px -12px;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.55);
-  filter: blur(18px);
+  inset: 14px 8px -14px;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.25) 60%, transparent 100%);
+  filter: blur(14px);
   z-index: 0;
 }
 
 .envelope-back {
   position: absolute;
   inset: 0;
-  border-radius: 8px;
-  background: var(--env-lining);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.30) 0%, transparent 45%, rgba(0, 0, 0, 0.14) 100%), var(--env-lining);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 6px 18px rgba(0, 0, 0, 0.34);
   z-index: 1;
 }
 
@@ -117,7 +133,7 @@ body {
   width: 100%;
   height: 100%;
   background: var(--env-lining);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .letter-card {
@@ -125,48 +141,121 @@ body {
   left: 16px;
   right: 16px;
   bottom: 14px;
-  height: 230px;
-  border-radius: 4px;
-  background: var(--paper-bg);
+  height: 224px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, var(--paper-bg) 0%, var(--paper-bg2) 100%);
   color: var(--ink-color);
   font-family: var(--letter-font);
   border: 1px solid var(--paper-border);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  padding: 20px 18px 18px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  padding: 22px 20px 18px;
   z-index: 2;
   overflow: hidden;
-  transform: translateY(0) scale(0.96);
+  transform-origin: center center;
+  transform: translateY(0px) scale(0.95);
   opacity: 0;
   transition:
-    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.45s,
-    height 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.45s,
-    opacity 0.35s ease 0.4s;
+    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.25s ease;
 }
 
+/* Stage 3: Extracted clear above the envelope pocket (folded packet if long) */
+.stage.extracted .letter-card {
+  transform: translateY(-254px) scale(0.98) scaleY(0.58) rotateX(18deg);
+  height: 280px;
+  opacity: 1;
+  z-index: 6;
+}
+
+.stage.extracted.short-letter .letter-card {
+  transform: translateY(-254px) scale(1) scaleY(1) rotateX(0deg);
+  height: 360px;
+}
+
+/* Stage 4: Unfolded into full reading view */
 .stage.opened .letter-card {
-  transform: translateY(-230px) scale(1);
-  height: 410px;
+  transform: translateY(-258px) scale(1) scaleY(1) rotateX(0deg);
+  height: 404px;
   opacity: 1;
   overflow-y: auto;
-  z-index: 5;
+  z-index: 6;
 }
 
-.letter-ruled {
+.unfold-crease {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  margin-top: -22px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.16) 46%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(0, 0, 0, 0.08) 54%,
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.stage.extracted:not(.short-letter) .unfold-crease {
+  opacity: 1;
+}
+
+.paper-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 26px,
+    rgba(46, 45, 42, 0.44) 26px,
+    rgba(46, 45, 42, 0.44) 27px
+  );
+}
+
+.paper-grid {
   background-image:
-    linear-gradient(90deg, transparent 28px, rgba(180, 74, 68, 0.28) 28px, rgba(180, 74, 68, 0.28) 29px, transparent 29px),
-    repeating-linear-gradient(to bottom, transparent 0px, transparent 25px, rgba(72, 92, 128, 0.16) 25px, rgba(72, 92, 128, 0.16) 26px);
-}
-
-.letter-grid {
-  background-image:
-    linear-gradient(to right, rgba(64, 96, 112, 0.11) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(64, 96, 112, 0.11) 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-
-.letter-dots {
-  background-image: radial-gradient(rgba(74, 64, 52, 0.22) 1px, transparent 1px);
+    linear-gradient(to right, rgba(207, 200, 182, 0.65) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(207, 200, 182, 0.65) 1px, transparent 1px);
   background-size: 16px 16px;
+}
+
+.paper-linen {
+  background-image:
+    repeating-linear-gradient(90deg, rgba(110, 95, 72, 0.07) 0px, rgba(110, 95, 72, 0.07) 2px, transparent 2px, transparent 5px),
+    repeating-linear-gradient(0deg, rgba(110, 95, 72, 0.07) 0px, rgba(110, 95, 72, 0.07) 2px, transparent 2px, transparent 5px);
+}
+
+.paper-folded {
+  background-image:
+    linear-gradient(to right, transparent 49.6%, rgba(109, 84, 50, 0.24) 50%, rgba(255, 248, 232, 0.45) 50.4%, transparent 51%),
+    linear-gradient(to bottom,
+      transparent 24.5%, rgba(109, 84, 50, 0.22) 25%, rgba(255, 248, 232, 0.4) 25.4%, transparent 26%,
+      transparent 49.5%, rgba(109, 84, 50, 0.22) 50%, rgba(255, 248, 232, 0.4) 50.4%, transparent 51%,
+      transparent 74.5%, rgba(109, 84, 50, 0.22) 75%, rgba(255, 248, 232, 0.4) 75.4%, transparent 76%
+    );
+}
+
+.paper-stitched {
+  box-shadow: inset 0 0 26px rgba(168, 121, 66, 0.48), inset 0 0 0 8px #D8B888, inset 0 0 0 10px #4E341D, inset 0 0 0 13px #D8B888, inset 0 0 0 14.2px #4E341D;
+}
+
+.paper-postage {
+  box-shadow: inset 0 0 32px rgba(96, 72, 46, 0.42), 0 10px 28px rgba(0, 0, 0, 0.44);
+}
+
+.paper-collage {
+  background-image:
+    linear-gradient(176deg, #9EB2BF 0%, #9EB2BF 14px, transparent 15px),
+    linear-gradient(183deg, #B96245 0%, #B96245 12px, transparent 13px),
+    linear-gradient(to top, #C2A67F 0%, #C2A67F 10px, transparent 11px);
+}
+
+.paper-distressed {
+  box-shadow: inset 0 0 36px rgba(107, 78, 46, 0.45), 0 10px 28px rgba(0, 0, 0, 0.44);
 }
 
 .letter-title {
@@ -191,7 +280,7 @@ body {
   line-height: 1.62;
   white-space: pre-wrap;
   word-break: break-word;
-  min-height: 130px;
+  min-height: 120px;
 }
 
 .typing-cursor {
@@ -239,41 +328,73 @@ body {
 .envelope-pocket {
   position: absolute;
   inset: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   z-index: 3;
   pointer-events: none;
   overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .pocket-left {
   position: absolute;
   inset: 0;
-  background: var(--env-body);
+  background: linear-gradient(125deg, var(--env-body) 0%, var(--env-lining) 125%);
   clip-path: polygon(0 0, 52% 54%, 0 100%);
-  filter: brightness(0.96);
 }
 
 .pocket-right {
   position: absolute;
   inset: 0;
-  background: var(--env-body);
+  background: linear-gradient(235deg, var(--env-body) 0%, var(--env-lining) 130%);
   clip-path: polygon(100% 0, 48% 54%, 100% 100%);
-  filter: brightness(0.92);
 }
 
 .pocket-bottom {
   position: absolute;
   inset: 0;
-  background: var(--env-body);
-  clip-path: polygon(0 100%, 50% 48%, 100% 100%);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.14);
+  background: linear-gradient(180deg, var(--env-body) 40%, var(--env-lining) 140%);
+  clip-path: polygon(0 100%, 50% 45%, 100% 100%);
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+.envelope-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.18;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(0,0,0,0.45) 0.6px, transparent 0.6px), radial-gradient(rgba(255,255,255,0.4) 0.6px, transparent 0.6px);
+  background-size: 9px 9px;
+  background-position: 0 0, 4px 4px;
+}
+
+.stamp-holder {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 52px;
+  height: 62px;
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.32));
+}
+
+.postmark-holder {
+  position: absolute;
+  top: 18px;
+  right: 36px;
+  width: 64px;
+  height: 64px;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0.68;
 }
 
 .recipient-label {
   position: absolute;
   left: 22px;
   right: 22px;
-  bottom: 20px;
+  bottom: 18px;
   text-align: center;
   color: var(--env-text);
   z-index: 4;
@@ -281,8 +402,9 @@ body {
   transition: opacity 0.35s ease;
 }
 
+.stage.extracted .recipient-label,
 .stage.opened .recipient-label {
-  opacity: 0.3;
+  opacity: 0.28;
 }
 
 .recipient-for {
@@ -304,61 +426,44 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 156px;
-  background: var(--env-flap);
+  height: 152px;
+  background: linear-gradient(180deg, var(--env-flap) 0%, var(--env-flap) 85%, rgba(255, 243, 220, 0.16) 100%);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   transform-origin: top center;
   transform: rotateX(0deg);
-  transition: transform 0.7s cubic-bezier(0.35, 0.1, 0.25, 1) 0.15s;
-  z-index: 6;
-  border-top-left-radius: 8px;
-  border-top-right-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+  transition: transform 0.48s cubic-bezier(0.32, 0.08, 0.24, 1);
+  z-index: 5;
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.28));
 }
 
+.stage.flap-open .envelope-flap,
+.stage.extracted .envelope-flap,
 .stage.opened .envelope-flap {
-  transform: rotateX(176deg);
+  transform: rotateX(174deg);
+  background: var(--env-lining);
   z-index: 1;
 }
 
-.wax-seal {
+.wax-seal-wrap {
   position: absolute;
   left: 50%;
-  top: 148px;
-  width: 62px;
-  height: 62px;
-  margin-left: -31px;
-  margin-top: -31px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 32%, rgba(255, 255, 255, 0.22), transparent 55%), var(--seal-wax);
-  border: 3px solid var(--seal-rim);
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45), inset 0 2px 4px rgba(255, 255, 255, 0.22);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  top: 142px;
+  width: 78px;
+  height: 78px;
+  margin-left: -39px;
+  margin-top: -39px;
   z-index: 8;
-  transition: transform 0.42s ease, opacity 0.42s ease;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.48));
 }
 
-.wax-seal::before {
-  content: "";
-  position: absolute;
-  inset: 6px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-}
-
-.seal-initial {
-  color: var(--seal-emblem);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-}
-
-.stage.opened .wax-seal {
-  transform: scale(1.22) rotate(-14deg);
+.stage.seal-broken .wax-seal-wrap,
+.stage.flap-open .wax-seal-wrap,
+.stage.extracted .wax-seal-wrap,
+.stage.opened .wax-seal-wrap {
+  transform: translateY(-22px) scale(1.20) rotate(-14deg);
   opacity: 0;
   pointer-events: none;
 }
@@ -369,7 +474,7 @@ body {
   gap: 10px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.4s ease 0.8s;
+  transition: opacity 0.4s ease;
 }
 
 .stage.opened .controls {
@@ -395,14 +500,17 @@ body {
 </style>
 </head>
 <body>
+<canvas id="motesCanvas"></canvas>
+
 <main class="stage" id="stage">
-  <div class="hint-banner" id="hintBanner">Tap the wax seal to open</div>
+  <div class="hint-banner" id="hintBanner">Tap the wax seal to break &amp; open</div>
 
   <div class="envelope-scene" id="envelopeScene" role="button" tabindex="0" aria-label="Open sealed letter">
     <div class="envelope-shadow"></div>
     <div class="envelope-back" id="envelopeBack"></div>
 
     <article class="letter-card" id="letterCard">
+      <div class="unfold-crease"></div>
       <h1 class="letter-title" id="letterTitle"></h1>
       <div class="letter-salutation" id="letterSalutation"></div>
       <div class="letter-body"><span id="typedBody"></span><span class="typing-cursor" id="typingCursor"></span></div>
@@ -414,7 +522,11 @@ body {
       <div class="pocket-left"></div>
       <div class="pocket-right"></div>
       <div class="pocket-bottom"></div>
+      <div class="envelope-grain"></div>
     </div>
+
+    <div class="stamp-holder" id="stampHolder"></div>
+    <div class="postmark-holder" id="postmarkHolder"></div>
 
     <div class="recipient-label">
       <div class="recipient-for">For</div>
@@ -423,9 +535,7 @@ body {
 
     <div class="envelope-flap"></div>
 
-    <div class="wax-seal" id="waxSeal">
-      <span class="seal-initial" id="sealInitial">T</span>
-    </div>
+    <div class="wax-seal-wrap" id="waxSealWrap"></div>
   </div>
 
   <div class="controls">
@@ -445,32 +555,37 @@ body {
   };
 
   var SEALS = {
-    crimson_wax: { wax: "#9E2124", rim: "#6B1214", emblem: "#F3D4C8" },
-    antique_gold: { wax: "#C49844", rim: "#8C6722", emblem: "#3E2B0A" },
-    forest_green: { wax: "#26543B", rim: "#163625", emblem: "#D8E8D8" },
-    midnight_black: { wax: "#222328", rim: "#0E0F12", emblem: "#D8C6A2" },
-    rose_seal: { wax: "#B35D6B", rim: "#7D3A45", emblem: "#FAE8EB" }
+    crimson_wax: { wax: "#9E2124", rim: "#651013", emblem: "#F6D9CE", glow: "#D94C3F" },
+    antique_gold: { wax: "#C49844", rim: "#835E1C", emblem: "#402C09", glow: "#FFD885" },
+    forest_green: { wax: "#26543B", rim: "#153423", emblem: "#DCECDD", glow: "#5FA67D" },
+    midnight_navy: { wax: "#1E2D4F", rim: "#0F182D", emblem: "#E2E8F8", glow: "#6386CC" },
+    midnight_black: { wax: "#1E2D4F", rim: "#0F182D", emblem: "#E2E8F8", glow: "#6386CC" },
+    dusty_rose: { wax: "#B35D6B", rim: "#7B3844", emblem: "#FAEAEF", glow: "#E88F9D" },
+    rose_seal: { wax: "#B35D6B", rim: "#7B3844", emblem: "#FAEAEF", glow: "#E88F9D" },
+    pearl_sage: { wax: "#8DA394", rim: "#586E5F", emblem: "#F3F7F2", glow: "#CDE0D2" }
   };
 
   var PAPERS = {
-    classic_receipt_dark: { bg: "#1B1917", border: "#4A4138", pattern: "" },
-    classic_receipt_ivory: { bg: "#F5EEDB", border: "#C4B494", pattern: "" },
-    aged_parchment: { bg: "#E6D5AE", border: "#B79B6B", pattern: "" },
-    vintage_cream: { bg: "#F6F0E1", border: "#CFC5AE", pattern: "" },
-    old_newspaper: { bg: "#D5D1C4", border: "#9C988D", pattern: "" },
-    ruled_letter: { bg: "#F7F3E7", border: "#C9BDA6", pattern: "letter-ruled" },
-    engineering_grid: { bg: "#F2EFE6", border: "#A7B9B7", pattern: "letter-grid" },
-    dot_grid: { bg: "#F7F2E6", border: "#C5BBAA", pattern: "letter-dots" },
-    air_mail: { bg: "#F6F3EB", border: "#3B6291", pattern: "" },
-    telegram_paper: { bg: "#EDE0BA", border: "#9B7B42", pattern: "" },
-    receipt_paper: { bg: "#F4F4EE", border: "#B8B8AF", pattern: "" },
-    personal_letterhead: { bg: "#F4EFE4", border: "#8F704B", pattern: "" }
+    stamp_stitched: { bg: "#D8B888", bg2: "#C59B62", border: "#7E5629", cls: "paper-stitched" },
+    linen_weave: { bg: "#D6CBB8", bg2: "#C2B49C", border: "#9C8D74", cls: "paper-linen" },
+    grid_notebook: { bg: "#F6F2E4", bg2: "#EDE7D5", border: "#CFC8B6", cls: "paper-grid" },
+    ruled_textured: { bg: "#F4EEDB", bg2: "#EBE2CA", border: "#C4B799", cls: "paper-ruled" },
+    folded_letter: { bg: "#EFE3C8", bg2: "#DFCEAE", border: "#A88C62", cls: "paper-folded" },
+    postage_dark_edge: { bg: "#D7C2A3", bg2: "#BDA382", border: "#8C6E4C", cls: "paper-postage" },
+    collage_journal: { bg: "#F3EFE2", bg2: "#E9E2D0", border: "#C2A67F", cls: "paper-collage" },
+    distressed_parchment: { bg: "#E2D7BE", bg2: "#CBB896", border: "#8F5838", cls: "paper-distressed" },
+    // Legacy paper mappings
+    classic_receipt_ivory: { bg: "#F4EEDB", bg2: "#EBE2CA", border: "#C4B799", cls: "paper-ruled" },
+    aged_parchment: { bg: "#EFE3C8", bg2: "#DFCEAE", border: "#A88C62", cls: "paper-folded" },
+    vintage_cream: { bg: "#F4EEDB", bg2: "#EBE2CA", border: "#C4B799", cls: "" },
+    ruled_letter: { bg: "#F4EEDB", bg2: "#EBE2CA", border: "#C4B799", cls: "paper-ruled" },
+    engineering_grid: { bg: "#F6F2E4", bg2: "#EDE7D5", border: "#CFC8B6", cls: "paper-grid" }
   };
 
   var INKS = {
-    typewriter_carbon: "#201B16",
-    carbon_black: "#1D1B18",
-    sepia_brown: "#4A2E1B",
+    typewriter_carbon: "#1D1B18",
+    carbon_black: "#151311",
+    sepia_brown: "#3E2718",
     faded_blue: "#1E3A5F",
     archival_olive: "#2B3524",
     midnight_ink: "#10192B"
@@ -486,179 +601,498 @@ body {
   };
 
   var DEMO_PAYLOAD = {
-    env: "kraft_vintage",
-    seal: "crimson_wax",
-    paper: "aged_parchment",
-    font: "classic_mono",
-    ink: "carbon_black",
-    from: "Typewriter Notes",
-    to: "Dear Friend",
-    title: "A Quiet Note",
-    msg: "Even in a hurried world, a few unhurried words typed one key at a time still carry warmth.\n\nMay today bring you calm light, steady thoughts, and something worth keeping.",
-    init: "T"
+    e: "kraft_vintage",
+    s: "crimson_wax",
+    g: "crown",
+    p: "folded_letter",
+    f: "classic_mono",
+    k: "carbon_black",
+    m: "Typewriter Notes",
+    t: "Dear Friend",
+    h: "A Quiet Note",
+    b: "Even in a hurried world, a few unhurried words typed one key at a time still carry warmth.\n\nMay today bring you calm light, steady thoughts, and something worth keeping.",
+    i: "T",
+    a: "botanical_crimson",
+    c: "ring",
+    d: "MUMBAI · 1957"
   };
 
-  function decodeBase64Url(str) {
+  function b64UrlToBytes(str) {
     var b64 = str.replace(/-/g, "+").replace(/_/g, "/");
     while (b64.length % 4 !== 0) b64 += "=";
     var binary = atob(b64);
     var bytes = new Uint8Array(binary.length);
-    for (var i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder("utf-8").decode(bytes);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
   }
 
-  function loadPayload() {
+  // Pure-JS tiny RFC1951 raw DEFLATE inflater fallback for browsers without DecompressionStream
+  function inflateRawFallback(data) {
+    var pos = 0, bitBuf = 0, bitCount = 0, out = [];
+    function need(n) {
+      while (bitCount < n) {
+        if (pos >= data.length) throw new Error("EOF");
+        bitBuf |= data[pos++] << bitCount;
+        bitCount += 8;
+      }
+    }
+    function bits(n) { need(n); var v = bitBuf & ((1 << n) - 1); bitBuf >>>= n; bitCount -= n; return v; }
+    function buildTable(lens) {
+      var maxLen = 0, i;
+      for (i = 0; i < lens.length; i++) if (lens[i] > maxLen) maxLen = lens[i];
+      var blCount = new Uint16Array(maxLen + 1), nextCode = new Uint16Array(maxLen + 1);
+      for (i = 0; i < lens.length; i++) if (lens[i]) blCount[lens[i]]++;
+      var code = 0;
+      for (var b = 1; b <= maxLen; b++) { code = (code + blCount[b - 1]) << 1; nextCode[b] = code; }
+      var map = {};
+      for (i = 0; i < lens.length; i++) {
+        var l = lens[i];
+        if (l) {
+          var c = nextCode[l]++, rev = 0;
+          for (var j = 0; j < l; j++) rev = (rev << 1) | ((c >>> j) & 1);
+          map[(l << 16) | rev] = i;
+        }
+      }
+      return { map: map, maxLen: maxLen };
+    }
+    function decSym(tbl) {
+      var cur = 0;
+      for (var l = 1; l <= tbl.maxLen; l++) {
+        cur |= bits(1) << (l - 1);
+        var sym = tbl.map[(l << 16) | cur];
+        if (sym !== undefined) return sym;
+      }
+      throw new Error("Bad huff");
+    }
+    var lenBase = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+    var lenExtra = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+    var distBase = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+    var distExtra = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+    var clOrder = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+    var bfinal = 0;
+    while (!bfinal) {
+      bfinal = bits(1);
+      var btype = bits(2);
+      if (btype === 0) {
+        bitBuf = 0; bitCount = 0;
+        var len = data[pos] | (data[pos + 1] << 8); pos += 4;
+        for (var k = 0; k < len; k++) out.push(data[pos++]);
+      } else {
+        var litTbl, distTbl;
+        if (btype === 1) {
+          var fl = new Array(288), fd = new Array(32), i;
+          for (i = 0; i <= 143; i++) fl[i] = 8;
+          for (; i <= 255; i++) fl[i] = 9;
+          for (; i <= 279; i++) fl[i] = 7;
+          for (; i <= 287; i++) fl[i] = 8;
+          for (i = 0; i < 32; i++) fd[i] = 5;
+          litTbl = buildTable(fl); distTbl = buildTable(fd);
+        } else {
+          var hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
+          var clLens = new Array(19).fill(0);
+          for (var c = 0; c < hclen; c++) clLens[clOrder[c]] = bits(3);
+          var clTbl = buildTable(clLens), all = [];
+          while (all.length < hlit + hdist) {
+            var s = decSym(clTbl);
+            if (s < 16) all.push(s);
+            else {
+              var rep = s === 16 ? bits(2) + 3 : (s === 17 ? bits(3) + 3 : bits(7) + 11);
+              var val = s === 16 ? all[all.length - 1] : 0;
+              while (rep--) all.push(val);
+            }
+          }
+          litTbl = buildTable(all.slice(0, hlit));
+          distTbl = buildTable(all.slice(hlit));
+        }
+        while (true) {
+          var sym = decSym(litTbl);
+          if (sym < 256) out.push(sym);
+          else if (sym === 256) break;
+          else {
+            var lIdx = sym - 257;
+            var length = lenBase[lIdx] + (lenExtra[lIdx] ? bits(lenExtra[lIdx]) : 0);
+            var dIdx = decSym(distTbl);
+            var dist = distBase[dIdx] + (distExtra[dIdx] ? bits(distExtra[dIdx]) : 0);
+            for (var m = 0; m < length; m++) out.push(out[out.length - dist]);
+          }
+        }
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  async function decompressRawBytes(bytes) {
+    if (typeof DecompressionStream === "function") {
+      try {
+        var ds = new DecompressionStream("deflate-raw");
+        var stream = new Blob([bytes]).stream().pipeThrough(ds);
+        var buf = await new Response(stream).arrayBuffer();
+        return new Uint8Array(buf);
+      } catch (e) {}
+    }
+    return inflateRawFallback(bytes);
+  }
+
+  async function loadPayload() {
     try {
       var hash = window.location.hash || "";
       if (!hash || hash === "#") return DEMO_PAYLOAD;
       var raw = hash.charAt(0) === "#" ? hash.slice(1) : hash;
       if (raw.indexOf("data=") === 0) raw = raw.slice(5);
+      else if (raw.indexOf("d=") === 0) raw = raw.slice(2);
+      raw = raw.trim();
       if (!raw) return DEMO_PAYLOAD;
-      var json = decodeBase64Url(raw.trim());
+
+      var bytes;
+      if (raw.charAt(0) === "z") {
+        bytes = await decompressRawBytes(b64UrlToBytes(raw.slice(1)));
+      } else {
+        bytes = b64UrlToBytes(raw);
+      }
+      var json = new TextDecoder("utf-8").decode(bytes);
       var parsed = JSON.parse(json);
       if (!parsed || typeof parsed !== "object") return DEMO_PAYLOAD;
+
       return {
-        env: parsed.env || DEMO_PAYLOAD.env,
-        seal: parsed.seal || DEMO_PAYLOAD.seal,
-        paper: parsed.paper || DEMO_PAYLOAD.paper,
-        font: parsed.font || DEMO_PAYLOAD.font,
-        ink: parsed.ink || DEMO_PAYLOAD.ink,
-        from: typeof parsed.from === "string" ? parsed.from : "",
-        to: typeof parsed.to === "string" ? parsed.to : "",
-        title: typeof parsed.title === "string" ? parsed.title : "",
-        msg: typeof parsed.msg === "string" && parsed.msg.length > 0 ? parsed.msg : DEMO_PAYLOAD.msg,
-        init: typeof parsed.init === "string" && parsed.init.trim() ? parsed.init.trim().slice(0, 2).toUpperCase() : "T"
+        e: parsed.e || parsed.env || "kraft_vintage",
+        s: parsed.s || parsed.seal || "crimson_wax",
+        g: parsed.g || "none",
+        p: parsed.p || parsed.paper || "ruled_textured",
+        f: parsed.f || parsed.font || "classic_mono",
+        k: parsed.k || parsed.ink || "carbon_black",
+        m: typeof (parsed.m !== undefined ? parsed.m : parsed.from) === "string" ? (parsed.m !== undefined ? parsed.m : parsed.from) : "",
+        t: typeof (parsed.t !== undefined ? parsed.t : parsed.to) === "string" ? (parsed.t !== undefined ? parsed.t : parsed.to) : "",
+        h: typeof (parsed.h !== undefined ? parsed.h : parsed.title) === "string" ? (parsed.h !== undefined ? parsed.h : parsed.title) : "",
+        b: typeof (parsed.b !== undefined ? parsed.b : parsed.msg) === "string" && (parsed.b !== undefined ? parsed.b : parsed.msg).length > 0
+          ? (parsed.b !== undefined ? parsed.b : parsed.msg) : DEMO_PAYLOAD.b,
+        i: typeof (parsed.i !== undefined ? parsed.i : parsed.init) === "string" && (parsed.i !== undefined ? parsed.i : parsed.init).trim()
+          ? (parsed.i !== undefined ? parsed.i : parsed.init).trim().slice(0, 3).toUpperCase() : "T",
+        a: parsed.a || "none",
+        c: parsed.c || "none",
+        d: parsed.d || "",
+        u: parsed.u || ""
       };
     } catch (e) {
       return DEMO_PAYLOAD;
     }
   }
 
-  var payload = loadPayload();
-  var envTheme = ENVELOPES[payload.env] || ENVELOPES.kraft_vintage;
-  var sealTheme = SEALS[payload.seal] || SEALS.crimson_wax;
-  var paperTheme = PAPERS[payload.paper] || PAPERS.classic_receipt_ivory;
-  var inkHex = INKS[payload.ink] || INKS.carbon_black;
-  if (payload.paper === "classic_receipt_dark") {
-    inkHex = "#EDE4D3";
-  }
-  var rootStyle = document.documentElement.style;
-  rootStyle.setProperty("--env-body", envTheme.body);
-  rootStyle.setProperty("--env-flap", envTheme.flap);
-  rootStyle.setProperty("--env-lining", envTheme.lining);
-  rootStyle.setProperty("--env-text", envTheme.text);
-  rootStyle.setProperty("--env-accent", envTheme.accent);
-  rootStyle.setProperty("--seal-wax", sealTheme.wax);
-  rootStyle.setProperty("--seal-rim", sealTheme.rim);
-  rootStyle.setProperty("--seal-emblem", sealTheme.emblem);
-  rootStyle.setProperty("--paper-bg", paperTheme.bg);
-  rootStyle.setProperty("--paper-border", paperTheme.border);
-  rootStyle.setProperty("--ink-color", inkHex);
-  rootStyle.setProperty("--letter-font", FONTS[payload.font] || FONTS.classic_mono);
-
-  var envelopeBack = document.getElementById("envelopeBack");
-  if (envTheme.airmail) envelopeBack.classList.add("airmail");
-
-  var letterCard = document.getElementById("letterCard");
-  if (paperTheme.pattern) letterCard.classList.add(paperTheme.pattern);
-
-  document.getElementById("recipientName").textContent = payload.to.trim() || "You";
-  document.getElementById("sealInitial").textContent = payload.init;
-
-  var titleEl = document.getElementById("letterTitle");
-  if (payload.title.trim()) {
-    titleEl.textContent = payload.title.trim();
-  } else {
-    titleEl.style.display = "none";
-  }
-
-  var salEl = document.getElementById("letterSalutation");
-  if (payload.to.trim()) {
-    salEl.textContent = "Dear " + payload.to.trim() + ",";
-  } else {
-    salEl.style.display = "none";
-  }
-
-  var sigEl = document.getElementById("letterSignature");
-  sigEl.textContent = payload.from.trim() ? "— " + payload.from.trim() : "";
-
-  var stage = document.getElementById("stage");
-  var scene = document.getElementById("envelopeScene");
-  var hint = document.getElementById("hintBanner");
-  var typedBody = document.getElementById("typedBody");
-  var cursor = document.getElementById("typingCursor");
-  var replayBtn = document.getElementById("replayBtn");
-  var skipBtn = document.getElementById("skipBtn");
-
-  var isOpened = false;
-  var typingTimer = null;
-  var typingIndex = 0;
-
-  function finishTyping() {
-    if (typingTimer) {
-      clearTimeout(typingTimer);
-      typingTimer = null;
+  function buildOrganicSealSvg(sealTheme, emblemId, initials) {
+    var pts = 28, cx = 50, cy = 50, baseR = 42, coords = [];
+    for (var i = 0; i < pts; i++) {
+      var a = (i / pts) * Math.PI * 2;
+      var r = baseR * (1 + Math.sin(a * 3 + 0.8) * 0.065 + Math.cos(a * 5 + 1.4) * 0.045 + Math.sin(a * 8 + 0.3) * 0.025);
+      coords.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
     }
-    typedBody.textContent = payload.msg;
-    cursor.classList.add("done");
-    if (sigEl.textContent) sigEl.classList.add("visible");
+    var d = "M " + ((coords[pts - 1][0] + coords[0][0]) / 2).toFixed(2) + " " + ((coords[pts - 1][1] + coords[0][1]) / 2).toFixed(2);
+    for (var j = 0; j < pts; j++) {
+      var n = (j + 1) % pts;
+      d += " Q " + coords[j][0].toFixed(2) + " " + coords[j][1].toFixed(2) + " " + ((coords[j][0] + coords[n][0]) / 2).toFixed(2) + " " + ((coords[j][1] + coords[n][1]) / 2).toFixed(2);
+    }
+    d += " Z";
+
+    var emblemSvg = "";
+    if (emblemId === "heart") emblemSvg = '<path d="M50 65 C30 51 31 32 50 43 C69 32 70 51 50 65 Z"/>';
+    else if (emblemId === "rose") emblemSvg = '<circle cx="50" cy="44" r="5"/><circle cx="50" cy="44" r="11" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M50 55 L50 68 M42 60 Q46 57 50 62 Q54 57 58 60" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+    else if (emblemId === "bee") emblemSvg = '<ellipse cx="40" cy="46" rx="8" ry="4" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="60" cy="46" rx="8" ry="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="50" cy="39" r="3.2"/><circle cx="50" cy="47" r="4.5"/><ellipse cx="50" cy="58" rx="5" ry="7"/>';
+    else if (emblemId === "sun_moon") emblemSvg = '<path d="M46 36 A14 14 0 1 0 46 64 A11 11 0 1 1 46 36 Z"/><circle cx="58" cy="50" r="5.5"/>';
+    else if (emblemId === "wreath") emblemSvg = '<path d="M45 64 A16 16 0 0 1 42 35 M55 64 A16 16 0 0 0 58 35" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>';
+    else if (emblemId === "saturn") emblemSvg = '<circle cx="50" cy="50" r="8.5"/><ellipse cx="50" cy="50" rx="19" ry="5.5" transform="rotate(-24 50 50)" fill="none" stroke="currentColor" stroke-width="2.4"/>';
+    else if (emblemId === "butterfly") emblemSvg = '<path d="M50 40 L50 62 M50 46 C34 32 30 50 48 52 M50 46 C66 32 70 50 52 52 M50 53 C36 56 38 68 50 59 M50 53 C64 56 62 68 50 59"/>';
+    else if (emblemId === "lily") emblemSvg = '<path d="M50 32 C56 42 54 54 50 58 C46 54 44 42 50 32 Z M50 56 C44 42 34 45 38 56 C42 60 47 57 50 56 Z M50 56 C56 42 66 45 62 56 C58 60 53 57 50 56 Z M42 57 L58 57 M50 57 L50 67" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
+    else if (emblemId === "crown") emblemSvg = '<path d="M35 60 L33 43 L43 50 L50 37 L57 50 L67 43 L65 60 Z M35 64 L65 64" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="50" cy="34" r="2.2"/>';
+    else if (emblemId === "star") emblemSvg = '<polygon points="50,31 54,45 68,50 54,55 50,69 46,55 32,50 46,45"/>';
+
+    var centerHtml = emblemId !== "none" && emblemSvg
+      ? '<g transform="translate(1.2,1.2)" opacity="0.45" fill="#000" color="#000">' + emblemSvg + '</g>' +
+        '<g fill="' + sealTheme.emblem + '" color="' + sealTheme.emblem + '">' + emblemSvg + '</g>'
+      : '<text x="50" y="55" text-anchor="middle" font-family="Georgia,serif" font-weight="bold" font-size="' + (initials.length >= 3 ? 13 : (initials.length === 2 ? 17 : 21)) + '" fill="rgba(0,0,0,0.45)" dx="1" dy="1">' + escapeXml(initials) + '</text>' +
+        '<text x="50" y="55" text-anchor="middle" font-family="Georgia,serif" font-weight="bold" font-size="' + (initials.length >= 3 ? 13 : (initials.length === 2 ? 17 : 21)) + '" fill="' + sealTheme.emblem + '">' + escapeXml(initials) + '</text>';
+
+    return '<svg viewBox="0 0 100 100" width="100%" height="100%">' +
+      '<defs><radialGradient id="wg" cx="35%" cy="32%" r="72%">' +
+      '<stop offset="0%" stop-color="' + sealTheme.glow + '"/>' +
+      '<stop offset="45%" stop-color="' + sealTheme.wax + '"/>' +
+      '<stop offset="100%" stop-color="' + sealTheme.rim + '"/>' +
+      '</radialGradient></defs>' +
+      '<path d="' + d + '" fill="none" stroke="' + sealTheme.glow + '" stroke-width="4" opacity="0.32"/>' +
+      '<path d="' + d + '" fill="url(#wg)"/>' +
+      '<circle cx="50" cy="50" r="29" fill="none" stroke="' + sealTheme.rim + '" stroke-width="4.5" opacity="0.72"/>' +
+      '<circle cx="50" cy="50" r="29" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2" stroke-dasharray="32 180" stroke-dashoffset="-15"/>' +
+      '<circle cx="50" cy="50" r="25" fill="' + sealTheme.wax + '" stroke="rgba(0,0,0,0.34)" stroke-width="1.5"/>' +
+      centerHtml +
+      '</svg>';
   }
 
-  function stepTypewriter() {
-    if (!isOpened) return;
-    if (typingIndex >= payload.msg.length) {
+  function buildStampSvg(stampId, customRaw) {
+    if (!stampId || stampId === "none") return "";
+    var palette = {
+      blank_cream: { bg: "#F4ECDA", acc: "#9C8462", ink: "#3F3020", top: "", bot: "", val: "" },
+      botanical_crimson: { bg: "#F5ECE0", acc: "#9F3333", ink: "#4B2121", top: "POSTAGE", bot: "TYPECRAFT", val: "10" },
+      butterfly_sage: { bg: "#EAF0E6", acc: "#4B6D55", ink: "#283C2E", top: "POSTAGE", bot: "TYPECRAFT", val: "10" },
+      kraft_postage: { bg: "#D6B98D", acc: "#7B5028", ink: "#3B2410", top: "POSTAGE", bot: "TYPECRAFT", val: "5¢" },
+      midnight_airmail: { bg: "#1F2D49", acc: "#B8433E", ink: "#ECE6D8", top: "AIR MAIL", bot: "TYPECRAFT", val: "10" },
+      city_vintage: { bg: "#EDE2CC", acc: "#8C492B", ink: "#2C2017", top: "BOMBAY", bot: "INDIA · 1957", val: "25P" },
+      custom: { bg: "#F4ECDA", acc: "#7B5028", ink: "#3E2718", top: "POSTAGE", bot: "INDIA", val: "₹5" }
+    }[stampId];
+    if (!palette) return "";
+    if (stampId === "custom" && customRaw) {
+      var parts = customRaw.split("|");
+      palette.top = (parts[0] || "POSTAGE").toUpperCase();
+      palette.bot = [parts[1] || "", parts[3] || ""].filter(Boolean).join(" · ").toUpperCase();
+      palette.val = parts[2] || "";
+    }
+    return '<svg viewBox="0 0 60 72" width="100%" height="100%">' +
+      '<defs><mask id="pm"><rect width="60" height="72" fill="#fff"/>' +
+      '<circle cx="10" cy="0" r="3.2" fill="#000"/><circle cx="23" cy="0" r="3.2" fill="#000"/><circle cx="37" cy="0" r="3.2" fill="#000"/><circle cx="50" cy="0" r="3.2" fill="#000"/>' +
+      '<circle cx="10" cy="72" r="3.2" fill="#000"/><circle cx="23" cy="72" r="3.2" fill="#000"/><circle cx="37" cy="72" r="3.2" fill="#000"/><circle cx="50" cy="72" r="3.2" fill="#000"/>' +
+      '<circle cx="0" cy="12" r="3.2" fill="#000"/><circle cx="0" cy="28" r="3.2" fill="#000"/><circle cx="0" cy="44" r="3.2" fill="#000"/><circle cx="0" cy="60" r="3.2" fill="#000"/>' +
+      '<circle cx="60" cy="12" r="3.2" fill="#000"/><circle cx="60" cy="28" r="3.2" fill="#000"/><circle cx="60" cy="44" r="3.2" fill="#000"/><circle cx="60" cy="60" r="3.2" fill="#000"/>' +
+      '</mask></defs>' +
+      '<g mask="url(#pm)">' +
+      '<rect width="60" height="72" fill="' + palette.bg + '"/>' +
+      '<rect x="7" y="7" width="46" height="58" fill="none" stroke="' + palette.acc + '" stroke-width="1.3"/>' +
+      '<circle cx="30" cy="36" r="11" fill="none" stroke="' + palette.acc + '" stroke-width="1.2" opacity="0.65"/>' +
+      '<text x="30" y="16" text-anchor="middle" font-size="6.5" font-weight="bold" fill="' + palette.ink + '">' + escapeXml(palette.top) + '</text>' +
+      '<text x="48" y="54" text-anchor="end" font-size="8" font-weight="bold" fill="' + palette.ink + '">' + escapeXml(palette.val) + '</text>' +
+      '<text x="30" y="61" text-anchor="middle" font-size="5.5" font-weight="bold" fill="' + palette.ink + '">' + escapeXml(palette.bot) + '</text>' +
+      '</g></svg>';
+  }
+
+  function buildPostmarkSvg(pmId, label, inkColor) {
+    if (!pmId || pmId === "none") return "";
+    var txt = escapeXml((label || "POST · 1957").toUpperCase().slice(0, 18));
+    var shape = "";
+    if (pmId === "ring") shape = '<circle cx="40" cy="40" r="28" fill="none" stroke="' + inkColor + '" stroke-width="1.8"/><circle cx="40" cy="40" r="21" fill="none" stroke="' + inkColor + '" stroke-width="1.1"/>';
+    else if (pmId === "oval") shape = '<ellipse cx="40" cy="40" rx="32" ry="20" fill="none" stroke="' + inkColor + '" stroke-width="1.8"/><ellipse cx="40" cy="40" rx="26" ry="15" fill="none" stroke="' + inkColor + '" stroke-width="1"/>';
+    else if (pmId === "square") shape = '<rect x="14" y="14" width="52" height="52" rx="4" transform="rotate(-14 40 40)" fill="none" stroke="' + inkColor + '" stroke-width="1.8"/>';
+    else if (pmId === "rect") shape = '<rect x="8" y="22" width="64" height="36" transform="rotate(-6 40 40)" fill="none" stroke="' + inkColor + '" stroke-width="1.8"/>';
+    else if (pmId === "wave") shape = '<circle cx="24" cy="40" r="16" fill="none" stroke="' + inkColor + '" stroke-width="1.8"/><path d="M40 30 Q52 24 64 30 T78 30 M40 40 Q52 34 64 40 T78 40 M40 50 Q52 44 64 50 T78 50" fill="none" stroke="' + inkColor + '" stroke-width="1.2"/>';
+    return '<svg viewBox="0 0 80 80" width="100%" height="100%">' + shape +
+      '<text x="40" y="42" text-anchor="middle" font-size="6.4" font-weight="bold" letter-spacing="0.6" fill="' + inkColor + '">' + txt + '</text></svg>';
+  }
+
+  function escapeXml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  // Synthesized Web Audio API effects (unlocked on first tap, zero external audio assets)
+  var audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+
+  function noiseBuffer(ctx, durSec) {
+    var len = Math.floor(ctx.sampleRate * durSec);
+    var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var ch = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
+  function playSealCrackSfx() {
+    var ctx = ensureAudio(); if (!ctx) return;
+    var t = ctx.currentTime;
+    var src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.09);
+    var bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(1850, t); bp.Q.value = 1.4;
+    var gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.45, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.085);
+    src.connect(bp); bp.connect(gain); gain.connect(ctx.destination);
+    src.start(t);
+  }
+
+  function playPaperSfx(durationSec, centerHz) {
+    var ctx = ensureAudio(); if (!ctx) return;
+    var t = ctx.currentTime;
+    var src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, durationSec);
+    var bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(centerHz, t); bp.Q.value = 0.85;
+    var gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.01, t);
+    gain.gain.linearRampToValueAtTime(0.24, t + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.008, t + durationSec);
+    src.connect(bp); bp.connect(gain); gain.connect(ctx.destination);
+    src.start(t);
+  }
+
+  // Ambient dust motes canvas
+  (function initMotes() {
+    var canvas = document.getElementById("motesCanvas");
+    var ctx = canvas.getContext("2d");
+    var motes = [];
+    for (var i = 0; i < 24; i++) {
+      motes.push({ x: Math.random(), y: Math.random(), r: 0.7 + Math.random() * 1.4, p: Math.random() * 6.28, s: 0.3 + Math.random() * 0.6, a: 0.08 + Math.random() * 0.16 });
+    }
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    window.addEventListener("resize", resize); resize();
+    function tick(now) {
+      var t = now * 0.0005;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (var i = 0; i < motes.length; i++) {
+        var m = motes[i];
+        var mx = (m.x * canvas.width + Math.sin(t * m.s + m.p) * 18);
+        var my = (m.y * canvas.height + Math.cos(t * m.s * 0.8 + m.p) * 12);
+        ctx.fillStyle = "rgba(255, 232, 194, " + m.a + ")";
+        ctx.beginPath(); ctx.arc(mx, my, m.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  })();
+
+  loadPayload().then(function (payload) {
+    var envTheme = ENVELOPES[payload.e] || ENVELOPES.kraft_vintage;
+    var sealTheme = SEALS[payload.s] || SEALS.crimson_wax;
+    var paperTheme = PAPERS[payload.p] || PAPERS.ruled_textured;
+    var inkHex = INKS[payload.k] || INKS.carbon_black;
+
+    var rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--env-body", envTheme.body);
+    rootStyle.setProperty("--env-flap", envTheme.flap);
+    rootStyle.setProperty("--env-lining", envTheme.lining);
+    rootStyle.setProperty("--env-text", envTheme.text);
+    rootStyle.setProperty("--env-accent", envTheme.accent);
+    rootStyle.setProperty("--seal-wax", sealTheme.wax);
+    rootStyle.setProperty("--seal-rim", sealTheme.rim);
+    rootStyle.setProperty("--seal-emblem", sealTheme.emblem);
+    rootStyle.setProperty("--seal-glow", sealTheme.glow);
+    rootStyle.setProperty("--paper-bg", paperTheme.bg);
+    rootStyle.setProperty("--paper-bg2", paperTheme.bg2);
+    rootStyle.setProperty("--paper-border", paperTheme.border);
+    rootStyle.setProperty("--ink-color", inkHex);
+    rootStyle.setProperty("--letter-font", FONTS[payload.f] || FONTS.classic_mono);
+
+    var envelopeBack = document.getElementById("envelopeBack");
+    if (envTheme.airmail) envelopeBack.classList.add("airmail");
+
+    var letterCard = document.getElementById("letterCard");
+    if (paperTheme.cls) letterCard.classList.add(paperTheme.cls);
+
+    document.getElementById("recipientName").textContent = payload.t.trim() || "You";
+    document.getElementById("waxSealWrap").innerHTML = buildOrganicSealSvg(sealTheme, payload.g, payload.i);
+    document.getElementById("stampHolder").innerHTML = buildStampSvg(payload.a, payload.u);
+    document.getElementById("postmarkHolder").innerHTML = buildPostmarkSvg(payload.c, payload.d, envTheme.text);
+
+    var titleEl = document.getElementById("letterTitle");
+    if (payload.h.trim()) titleEl.textContent = payload.h.trim();
+    else titleEl.style.display = "none";
+
+    var salEl = document.getElementById("letterSalutation");
+    if (payload.t.trim()) salEl.textContent = "Dear " + payload.t.trim() + ",";
+    else salEl.style.display = "none";
+
+    var sigEl = document.getElementById("letterSignature");
+    sigEl.textContent = payload.m.trim() ? "— " + payload.m.trim() : "";
+
+    var stage = document.getElementById("stage");
+    var scene = document.getElementById("envelopeScene");
+    var hint = document.getElementById("hintBanner");
+    var typedBody = document.getElementById("typedBody");
+    var cursor = document.getElementById("typingCursor");
+    var replayBtn = document.getElementById("replayBtn");
+    var skipBtn = document.getElementById("skipBtn");
+
+    var isShort = payload.b.trim().length <= 110 && (payload.b.split("\n").length < 4);
+    if (isShort) stage.classList.add("short-letter");
+
+    var isOpened = false;
+    var typingTimer = null;
+    var seqTimers = [];
+    var typingIndex = 0;
+
+    function clearTimers() {
+      if (typingTimer) { clearTimeout(typingTimer); typingTimer = null; }
+      for (var i = 0; i < seqTimers.length; i++) clearTimeout(seqTimers[i]);
+      seqTimers = [];
+    }
+
+    function finishTyping() {
+      clearTimers();
+      stage.classList.add("seal-broken", "flap-open", "opened");
+      stage.classList.remove("extracted");
+      typedBody.textContent = payload.b;
+      cursor.classList.add("done");
+      if (sigEl.textContent) sigEl.classList.add("visible");
+    }
+
+    function stepTypewriter() {
+      if (!isOpened) return;
+      if (typingIndex >= payload.b.length) {
+        finishTyping();
+        return;
+      }
+      var ch = payload.b.charAt(typingIndex);
+      typedBody.textContent += ch;
+      typingIndex += 1;
+      var delay = ch === "\n" ? 120 : (ch === "." || ch === "," ? 80 : 22);
+      typingTimer = setTimeout(stepTypewriter, delay);
+    }
+
+    function openEnvelope() {
+      if (isOpened) return;
+      isOpened = true;
+      typedBody.textContent = "";
+      typingIndex = 0;
+      cursor.classList.remove("done");
+      sigEl.classList.remove("visible");
+
+      // Stage 1: Wax Seal Break
+      playSealCrackSfx();
+      stage.classList.add("seal-broken");
+      hint.textContent = payload.t.trim() ? "A letter for " + payload.t.trim() : "Delivered via Typewriter Notes";
+
+      // Stage 2: Top Flap Open
+      seqTimers.push(setTimeout(function () {
+        playPaperSfx(0.18, 1200);
+        stage.classList.add("flap-open");
+      }, 170));
+
+      // Stage 3: Full Letter Extraction upward out of pocket
+      seqTimers.push(setTimeout(function () {
+        playPaperSfx(0.28, 1650);
+        stage.classList.add("extracted");
+      }, 520));
+
+      // Stage 4: Conditional Unfold (or direct settle for short letter)
+      seqTimers.push(setTimeout(function () {
+        if (!isShort) playPaperSfx(0.24, 2100);
+        stage.classList.remove("extracted");
+        stage.classList.add("opened");
+        typingTimer = setTimeout(stepTypewriter, 260);
+      }, isShort ? 920 : 1080));
+    }
+
+    function resetEnvelope() {
+      clearTimers();
+      isOpened = false;
+      stage.classList.remove("seal-broken", "flap-open", "extracted", "opened");
+      hint.textContent = "Tap the wax seal to break & open";
+      typedBody.textContent = "";
+      typingIndex = 0;
+      cursor.classList.remove("done");
+      sigEl.classList.remove("visible");
+    }
+
+    scene.addEventListener("click", openEnvelope);
+    scene.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openEnvelope();
+      }
+    });
+    replayBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      resetEnvelope();
+    });
+    skipBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
       finishTyping();
-      return;
-    }
-    var ch = payload.msg.charAt(typingIndex);
-    typedBody.textContent += ch;
-    typingIndex += 1;
-    var delay = ch === "\n" ? 130 : (ch === "." || ch === "," ? 85 : 24);
-    typingTimer = setTimeout(stepTypewriter, delay);
-  }
-
-  function openEnvelope() {
-    if (isOpened) return;
-    isOpened = true;
-    stage.classList.add("opened");
-    hint.textContent = payload.to.trim() ? "A letter for " + payload.to.trim() : "Delivered via Typewriter Notes";
-    typedBody.textContent = "";
-    typingIndex = 0;
-    cursor.classList.remove("done");
-    sigEl.classList.remove("visible");
-    typingTimer = setTimeout(stepTypewriter, 900);
-  }
-
-  function resetEnvelope() {
-    if (typingTimer) {
-      clearTimeout(typingTimer);
-      typingTimer = null;
-    }
-    isOpened = false;
-    stage.classList.remove("opened");
-    hint.textContent = "Tap the wax seal to open";
-    typedBody.textContent = "";
-    typingIndex = 0;
-    cursor.classList.remove("done");
-    sigEl.classList.remove("visible");
-  }
-
-  scene.addEventListener("click", openEnvelope);
-  scene.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      openEnvelope();
-    }
-  });
-  replayBtn.addEventListener("click", function (e) {
-    e.stopPropagation();
-    resetEnvelope();
-  });
-  skipBtn.addEventListener("click", function (e) {
-    e.stopPropagation();
-    finishTyping();
+    });
   });
 })();
 </script>

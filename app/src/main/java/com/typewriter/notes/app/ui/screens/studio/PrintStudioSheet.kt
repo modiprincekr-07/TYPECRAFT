@@ -71,6 +71,7 @@ import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.print.TypewriterPrintAdapter
 import com.typewriter.notes.app.studio.print.VintagePdfRenderer
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
+import com.typewriter.notes.app.studio.render.rememberWarmedPaperTileRevision
 import com.typewriter.notes.app.studio.typography.InkColorPreset
 import com.typewriter.notes.app.studio.typography.VintageFontSpec
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
@@ -137,7 +138,9 @@ fun PrintStudioSheet(
         }
     }
 
-    val defaultPaperStyle = remember(colors) { PaperStyleRegistry.defaultForPalette(colors) }
+    val activePaperStyle = remember(config.paperStyleId, colors) {
+        PaperStyleRegistry.resolveById(config.paperStyleId, colors)
+    }
     val defaultInkPreset = remember(colors) { VintageTypographyCatalog.defaultInkForPalette(colors) }
 
     Dialog(
@@ -359,16 +362,10 @@ fun PrintStudioSheet(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PrintPaperSwatch(
-                        style = defaultPaperStyle,
-                        selected = config.paperStyleId == null,
-                        isDarkContext = colors.isDark,
-                        onClick = { config = config.copy(paperStyleId = null) }
-                    )
                     PaperStyleRegistry.curatedStyles.forEach { style ->
                         PrintPaperSwatch(
                             style = style,
-                            selected = config.paperStyleId == style.id,
+                            selected = activePaperStyle.id == style.id,
                             isDarkContext = colors.isDark,
                             onClick = { config = config.copy(paperStyleId = style.id) }
                         )
@@ -701,6 +698,7 @@ private fun PrintPaperSwatch(
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
     val interaction = remember { MutableInteractionSource() }
+    val tileRev = rememberWarmedPaperTileRevision(style)
 
     Column(
         modifier = Modifier
@@ -731,12 +729,14 @@ private fun PrintPaperSwatch(
                 .height(30.dp)
                 .clip(RoundedCornerShape(4.dp))
         ) {
+            @Suppress("UNUSED_VARIABLE")
+            val rev = tileRev
             PaperSurfaceRenderer.drawPaperBackdrop(
                 drawScope = this,
                 style = style,
                 isDarkContext = isDarkContext,
                 showRuledLines = style.ruledLinesEnabled,
-                showGrain = false
+                showGrain = true
             )
         }
         BasicText(

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.typewriter.notes.app.studio.garden.GardenMode
+import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -96,7 +97,7 @@ enum class PhysicsFeelPreset(
 data class StudioPreferences(
     val fontVariant: TypecraftFontVariant = TypecraftFontVariant.CLASSIC_TYPEWRITER,
     val fontScale: Float = 1.0f,
-    val paperStyleId: String? = null,
+    val paperStyleId: String? = PaperStyleRegistry.DEFAULT_STYLE_ID,
     val fontPresetId: String = TypecraftFontVariant.CLASSIC_TYPEWRITER.storageKey,
     val inkColorId: String = VintageTypographyCatalog.DEFAULT_INK_ID,
     val fontSizeSp: Float = VintageTypographyCatalog.BASE_BODY_SIZE_SP,
@@ -109,7 +110,8 @@ data class StudioPreferences(
     val soundVolume: Float = 0.88f,
     val physicsPreset: PhysicsFeelPreset = PhysicsFeelPreset.CRISP_ESCAPEMENT,
     val reducedMotion: Boolean = false,
-    val minimalMode: Boolean = false
+    val minimalMode: Boolean = false,
+    val typingAnimationEnabled: Boolean = false
 ) {
     companion object {
         const val MIN_FONT_SCALE = 0.85f
@@ -125,7 +127,7 @@ data class StudioPreferences(
                 .coerceIn(VintageTypographyCatalog.MIN_LETTER_SPACING_SP, VintageTypographyCatalog.MAX_LETTER_SPACING_SP)
             val lineMult = (prefs[Keys.LINE_HEIGHT_MULT] ?: 1.0f)
                 .coerceIn(VintageTypographyCatalog.MIN_LINE_HEIGHT_MULT, VintageTypographyCatalog.MAX_LINE_HEIGHT_MULT)
-            val paperId = prefs[Keys.PAPER_STYLE_ID]?.takeIf { it.isNotBlank() }
+            val paperId = PaperStyleRegistry.migrateId(prefs[Keys.PAPER_STYLE_ID])
             val inkId = prefs[Keys.INK_COLOR_ID]?.takeIf { it.isNotBlank() }
                 ?: VintageTypographyCatalog.DEFAULT_INK_ID
             val gardenId = GardenMode.fromId(prefs[Keys.GARDEN_MODE_ID]).id
@@ -146,7 +148,8 @@ data class StudioPreferences(
                 soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.88f).coerceIn(0f, 1f),
                 physicsPreset = PhysicsFeelPreset.fromStorageKey(prefs[Keys.PHYSICS_PRESET]),
                 reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
-                minimalMode = prefs[Keys.MINIMAL_MODE] ?: false
+                minimalMode = prefs[Keys.MINIMAL_MODE] ?: false,
+                typingAnimationEnabled = prefs[Keys.TYPING_ANIMATION_ENABLED] ?: false
             )
         }
     }
@@ -168,6 +171,7 @@ data class StudioPreferences(
         val PHYSICS_PRESET = stringPreferencesKey("physics_preset")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val MINIMAL_MODE = booleanPreferencesKey("minimal_mode")
+        val TYPING_ANIMATION_ENABLED = booleanPreferencesKey("typing_animation_enabled")
     }
 }
 
@@ -205,12 +209,9 @@ class StudioSettingsDataStore(private val context: Context) {
     }
 
     suspend fun setPaperStyleId(styleId: String?) {
+        val migrated = PaperStyleRegistry.migrateId(styleId)
         context.studioSettingsDataStore.edit { prefs ->
-            if (styleId.isNullOrBlank()) {
-                prefs.remove(StudioPreferences.Keys.PAPER_STYLE_ID)
-            } else {
-                prefs[StudioPreferences.Keys.PAPER_STYLE_ID] = styleId
-            }
+            prefs[StudioPreferences.Keys.PAPER_STYLE_ID] = migrated
         }
     }
 
@@ -319,6 +320,12 @@ class StudioSettingsDataStore(private val context: Context) {
     suspend fun setMinimalMode(enabled: Boolean) {
         context.studioSettingsDataStore.edit { prefs ->
             prefs[StudioPreferences.Keys.MINIMAL_MODE] = enabled
+        }
+    }
+
+    suspend fun setTypingAnimationEnabled(enabled: Boolean) {
+        context.studioSettingsDataStore.edit { prefs ->
+            prefs[StudioPreferences.Keys.TYPING_ANIMATION_ENABLED] = enabled
         }
     }
 }

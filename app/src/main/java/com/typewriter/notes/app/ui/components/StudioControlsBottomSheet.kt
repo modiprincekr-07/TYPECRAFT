@@ -1,16 +1,21 @@
 package com.typewriter.notes.app.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -29,11 +34,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.typewriter.notes.app.data.local.EditorControlParam
 import com.typewriter.notes.app.data.local.EditorControlSettings
 import com.typewriter.notes.app.engine.haptics.TypewriterHapticEvent
 import com.typewriter.notes.app.engine.haptics.rememberTypewriterHapticEngine
+import com.typewriter.notes.app.studio.paper.PaperStyle
+import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
+import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
+import com.typewriter.notes.app.studio.render.rememberWarmedPaperTileRevision
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 
 /**
@@ -50,7 +60,9 @@ fun StudioControlsBottomSheet(
     onParameterChange: (EditorControlParam, Float) -> Unit,
     onParameterReset: (EditorControlParam) -> Unit,
     onResetAll: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    paperStyleId: String? = null,
+    onSelectPaperStyle: ((String) -> Unit)? = null
 ) {
     if (!visible) return
 
@@ -213,6 +225,114 @@ fun StudioControlsBottomSheet(
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            if (onSelectPaperStyle != null) {
+                val resolvedPaperId = remember(paperStyleId) { PaperStyleRegistry.migrateId(paperStyleId) }
+                val activePaper = remember(resolvedPaperId, colors) {
+                    PaperStyleRegistry.resolveById(resolvedPaperId, colors)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicText(
+                            text = "PAPER TEXTURE",
+                            style = typography.controlLabel.copy(color = colors.capsuleAccent)
+                        )
+                        BasicText(
+                            text = activePaper.displayName,
+                            style = typography.metadata.copy(color = colors.inkSecondary)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PaperStyleRegistry.curatedStyles.forEach { style ->
+                            StudioSheetPaperSwatch(
+                                style = style,
+                                selected = resolvedPaperId == style.id,
+                                isDarkContext = colors.isDark,
+                                onClick = {
+                                    hapticEngine.trigger(TypewriterHapticEvent.CONTROL_DETENT)
+                                    onSelectPaperStyle(style.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun StudioSheetPaperSwatch(
+    style: PaperStyle,
+    selected: Boolean,
+    isDarkContext: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+    val tileRev = rememberWarmedPaperTileRevision(style)
+
+    Column(
+        modifier = Modifier
+            .width(74.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
+            .then(
+                if (selected) {
+                    Modifier.border(1.4.dp, colors.capsuleAccent, RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .semantics { contentDescription = "Select paper texture ${style.displayName}" }
+            .padding(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clip(RoundedCornerShape(6.dp))
+        ) {
+            @Suppress("UNUSED_VARIABLE")
+            val rev = tileRev
+            PaperSurfaceRenderer.drawPaperBackdrop(
+                drawScope = this,
+                style = style,
+                isDarkContext = isDarkContext,
+                showRuledLines = style.ruledLinesEnabled,
+                showGrain = true
+            )
+        }
+        BasicText(
+            text = style.displayName,
+            style = typography.controlLabel.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

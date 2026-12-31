@@ -78,6 +78,9 @@ class SettingsRepository(
     suspend fun setMinimalMode(enabled: Boolean) =
         studioSettingsDataStore.setMinimalMode(enabled)
 
+    suspend fun setTypingAnimationEnabled(enabled: Boolean) =
+        studioSettingsDataStore.setTypingAnimationEnabled(enabled)
+
     suspend fun resetAllSpotlightControls() =
         editorControlsDataStore.resetAllToDefaults()
 }

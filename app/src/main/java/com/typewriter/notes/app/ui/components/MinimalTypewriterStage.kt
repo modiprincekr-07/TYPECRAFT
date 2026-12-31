@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -87,8 +88,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.typewriter.notes.app.engine.haptics.TypewriterHapticEvent
 import com.typewriter.notes.app.engine.haptics.rememberTypewriterHapticEngine
+import com.typewriter.notes.app.studio.paper.PaperPatternType
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
+import com.typewriter.notes.app.studio.render.rememberWarmedPaperTileRevision
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -185,13 +188,40 @@ fun MinimalTypewriterStage(
     val droopCurvePath = remember { Path() }
     val lampConePath = remember { Path() }
 
-    val paperShape = remember {
-        RoundedCornerShape(
-            topStart = 10.dp,
-            topEnd = 10.dp,
-            bottomStart = 18.dp,
-            bottomEnd = 18.dp
-        )
+    val tileRevision = rememberWarmedPaperTileRevision(paperStyle)
+    val paperShape = remember(paperStyle.patternType, paperStyle.deckleAmplitudeDp, density) {
+        when (paperStyle.patternType) {
+            PaperPatternType.STAMP_STITCHED,
+            PaperPatternType.POSTAGE_DARK_EDGE -> {
+                val notchR = with(density) { 4.2.dp.toPx() }
+                val notchPitch = with(density) { 12.5.dp.toPx() }
+                GenericShape { size, _ ->
+                    addPath(
+                        PaperSurfaceRenderer.buildStampPerimeterPath(
+                            w = size.width,
+                            h = size.height,
+                            notchRadiusPx = notchR,
+                            notchPitchPx = notchPitch,
+                            flatBottomEdge = false
+                        )
+                    )
+                }
+            }
+            PaperPatternType.FOLDED_LETTER,
+            PaperPatternType.DISTRESSED_PARCHMENT -> vintagePaperShape(
+                topCornerPx = with(density) { 8.dp.toPx() },
+                bottomCornerPx = with(density) { 8.dp.toPx() },
+                deckleAmplitudePx = with(density) { paperStyle.deckleAmplitudeDp.dp.toPx() },
+                foldSizePx = 0f,
+                curlAmount = 0f
+            )
+            else -> RoundedCornerShape(
+                topStart = 10.dp,
+                topEnd = 10.dp,
+                bottomStart = 18.dp,
+                bottomEnd = 18.dp
+            )
+        }
     }
 
     // Prevent BasicTextField BringIntoView requests from fighting our fixed-baseline scroll control
@@ -557,29 +587,28 @@ fun MinimalTypewriterStage(
                     }
                 }
                 .clip(paperShape)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(paperBasePrimary, paperBaseSecondary)
-                    )
-                )
+                .drawWithCache {
+                    @Suppress("UNUSED_VARIABLE")
+                    val rev = tileRevision
+                    onDrawBehind {
+                        PaperSurfaceRenderer.drawPaperBackdrop(
+                            drawScope = this,
+                            style = paperStyle,
+                            isDarkContext = colors.isDark,
+                            showRuledLines = paperStyle.ruledLinesEnabled,
+                            showGrain = true,
+                            drawOuterCutouts = false,
+                            flatBottomEdge = false
+                        )
+                    }
+                }
                 .then(paperTapModifier)
         ) {
-            PaperGrainOverlay(
-                grainColor = paperStyle.grainColor,
-                grainAlpha = paperStyle.grainAlpha * 0.85f
-            )
-
             // Paper-interior upward warm lamp spotlight, impact pulse & subtle caret alignment tick
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 if (w <= 1f || h <= 1f) return@Canvas
-
-                PaperSurfaceRenderer.drawPaperEdgeShading(
-                    drawScope = this,
-                    style = paperStyle,
-                    isDarkContext = colors.isDark
-                )
 
                 val pCoords = paperCoords
                 val sCoords = stageCoords

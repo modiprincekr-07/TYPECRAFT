@@ -86,6 +86,7 @@ import com.typewriter.notes.app.studio.productivity.OccasionReminderStore
 import com.typewriter.notes.app.studio.productivity.SignatureStorage
 import com.typewriter.notes.app.studio.productivity.WritingStats
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
+import com.typewriter.notes.app.studio.render.rememberWarmedPaperTileRevision
 import com.typewriter.notes.app.studio.typography.InkColorPreset
 import com.typewriter.notes.app.studio.typography.VintageFontSpec
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
@@ -346,10 +347,10 @@ fun SettingsScreen(
         )
     }
 
-    val defaultPaperStyle = remember(colors) { PaperStyleRegistry.defaultForPalette(colors) }
     val activePaperStyle = remember(studioPreferences.paperStyleId, colors) {
         PaperStyleRegistry.resolveById(studioPreferences.paperStyleId, colors)
     }
+    val activePaperTileRev = rememberWarmedPaperTileRevision(activePaperStyle)
     val defaultInkPreset = remember(colors) { VintageTypographyCatalog.defaultInkForPalette(colors) }
     val activeInkPreset = remember(studioPreferences.inkColorId, colors) {
         VintageTypographyCatalog.resolveInkPreset(studioPreferences.inkColorId, colors)
@@ -470,7 +471,7 @@ fun SettingsScreen(
                         style = typography.h3.copy(color = colors.inkPrimary)
                     )
                     BasicText(
-                        text = if (studioPreferences.paperStyleId == null) "AUTO" else "CUSTOM",
+                        text = if (activePaperStyle.id == PaperStyleRegistry.DEFAULT_STYLE_ID) "DEFAULT" else "CUSTOM",
                         style = typography.controlLabel.copy(color = colors.capsuleAccent)
                     )
                 }
@@ -484,18 +485,10 @@ fun SettingsScreen(
                         .horizontalScroll(paperSwatchScroll),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PaperStyleSwatchCard(
-                        style = defaultPaperStyle,
-                        selected = studioPreferences.paperStyleId == null,
-                        isDarkContext = colors.isDark,
-                        onClick = {
-                            scope.launch { settingsRepository?.setPaperStyleId(null) }
-                        }
-                    )
                     PaperStyleRegistry.curatedStyles.forEach { style ->
                         PaperStyleSwatchCard(
                             style = style,
-                            selected = studioPreferences.paperStyleId == style.id,
+                            selected = activePaperStyle.id == style.id,
                             isDarkContext = colors.isDark,
                             onClick = {
                                 scope.launch { settingsRepository?.setPaperStyleId(style.id) }
@@ -520,12 +513,14 @@ fun SettingsScreen(
                     modifier = Modifier
                         .matchParentSize()
                 ) {
+                    @Suppress("UNUSED_VARIABLE")
+                    val rev = activePaperTileRev
                     PaperSurfaceRenderer.drawPaperBackdrop(
                         drawScope = this,
                         style = activePaperStyle,
                         isDarkContext = colors.isDark,
                         showRuledLines = activePaperStyle.ruledLinesEnabled,
-                        showGrain = false
+                        showGrain = true
                     )
                 }
                 Column(
@@ -854,6 +849,18 @@ fun SettingsScreen(
                     }
                 )
             }
+            IosInsetDivider()
+            IosToggleRow(
+                title = "Typing Animation",
+                subtitle = "Smooth per-character reveal & liquid cursor motion while typing",
+                checked = studioPreferences.typingAnimationEnabled,
+                reducedMotion = studioPreferences.reducedMotion,
+                onToggle = {
+                    scope.launch {
+                        settingsRepository?.setTypingAnimationEnabled(!studioPreferences.typingAnimationEnabled)
+                    }
+                }
+            )
             IosInsetDivider()
             IosActionRow(
                 title = "Reset Studio Lighting & Carriage Sliders",
@@ -1448,6 +1455,7 @@ private fun PaperStyleSwatchCard(
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
     val interaction = remember { MutableInteractionSource() }
+    val tileRev = rememberWarmedPaperTileRevision(style)
 
     Column(
         modifier = Modifier
@@ -1479,12 +1487,14 @@ private fun PaperStyleSwatchCard(
                 .clip(RoundedCornerShape(6.dp))
                 .border(0.5.dp, colors.hairlineBorder, RoundedCornerShape(6.dp))
         ) {
+            @Suppress("UNUSED_VARIABLE")
+            val rev = tileRev
             PaperSurfaceRenderer.drawPaperBackdrop(
                 drawScope = this,
                 style = style,
                 isDarkContext = isDarkContext,
                 showRuledLines = style.ruledLinesEnabled,
-                showGrain = false
+                showGrain = true
             )
         }
         BasicText(

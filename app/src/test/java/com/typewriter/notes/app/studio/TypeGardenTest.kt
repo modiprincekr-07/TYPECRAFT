@@ -108,23 +108,23 @@ class TypeGardenTest {
 
         val midnightUnderLightTheme = TypeGardenRenderer.resolveGardenPaperStyle(
             mode = GardenMode.MIDNIGHT_GARDEN,
-            paperStyleId = PaperStyleRegistry.ID_VINTAGE_CREAM,
+            paperStyleId = PaperStyleRegistry.ID_FOLDED_LETTER,
             palette = VintagePaperPalette
         )
-        assertEquals(PaperStyleRegistry.DEFAULT_DARK_STYLE_ID, midnightUnderLightTheme.id)
+        assertEquals(PaperStyleRegistry.ID_DISTRESSED_PARCHMENT, midnightUnderLightTheme.id)
 
         val vintageDefaultPaper = TypeGardenRenderer.resolveGardenPaperStyle(
             mode = GardenMode.VINTAGE_GARDEN,
             paperStyleId = null,
             palette = CinematicDarkPalette
         )
-        assertEquals(PaperStyleRegistry.ID_VINTAGE_CREAM, vintageDefaultPaper.id)
+        assertEquals(PaperStyleRegistry.ID_FOLDED_LETTER, vintageDefaultPaper.id)
 
-        val darkDefaultPaper = TypeGardenRenderer.resolveGardenPaperStyle(
+        val defaultPaper = TypeGardenRenderer.resolveGardenPaperStyle(
             mode = GardenMode.ROSE_GARDEN,
             paperStyleId = null,
             palette = CinematicDarkPalette
         )
-        assertEquals(PaperStyleRegistry.DEFAULT_DARK_STYLE_ID, darkDefaultPaper.id)
+        assertEquals(PaperStyleRegistry.DEFAULT_STYLE_ID, defaultPaper.id)
     }
 }

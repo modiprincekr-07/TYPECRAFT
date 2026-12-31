@@ -299,6 +299,9 @@ fun TypecraftStudioPagerHost(
                                 onSelectGardenMode = { nextMode ->
                                     scope.launch { settingsRepository?.setGardenModeId(nextMode.id) }
                                 },
+                                onSelectPaperStyle = { nextStyleId ->
+                                    scope.launch { settingsRepository?.setPaperStyleId(nextStyleId) }
+                                },
                                 onOpenSettings = {
                                     scope.launch {
                                         pagerState.animateScrollToPage(TypecraftPage.SETTINGS.index)

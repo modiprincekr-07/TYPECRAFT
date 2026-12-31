@@ -397,9 +397,9 @@ object TypeGardenRenderer {
         paperStyleId: String?,
         palette: TypecraftColorPalette
     ): PaperStyle = when {
-        mode == GardenMode.MIDNIGHT_GARDEN -> PaperStyleRegistry.defaultDarkStyle
+        mode == GardenMode.MIDNIGHT_GARDEN -> PaperStyleRegistry.distressedParchment
         paperStyleId != null -> PaperStyleRegistry.resolveById(paperStyleId, palette)
-        mode == GardenMode.VINTAGE_GARDEN -> PaperStyleRegistry.vintageCream
+        mode == GardenMode.VINTAGE_GARDEN -> PaperStyleRegistry.foldedLetter
         else -> PaperStyleRegistry.resolveById(null, palette)
     }
 
@@ -417,7 +417,7 @@ object TypeGardenRenderer {
 
         val activeMode = if (mode == GardenMode.OFF) GardenMode.ROSE_GARDEN else mode
         val paperStyle = resolveGardenPaperStyle(activeMode, paperStyleId, palette)
-        val isDarkPaper = paperStyle.id == PaperStyleRegistry.DEFAULT_DARK_STYLE_ID
+        val isDarkPaper = activeMode == GardenMode.MIDNIGHT_GARDEN
         val scene = TypeGardenEngine.generateScene(text = text, mode = activeMode)
 
         val imageBitmap = ImageBitmap(w, h)
@@ -438,6 +438,9 @@ object TypeGardenRenderer {
                 showGrain = true,
                 grainSeed = 1984
             )
+            if (isDarkPaper) {
+                drawRect(color = Color(0xFF13161E).copy(alpha = 0.84f))
+            }
             // Render lush top botanical field
             drawTypeGardenScene(
                 scene = scene,
@@ -482,7 +485,7 @@ object TypeGardenRenderer {
             val cardRight = w - inset - 36f
 
             val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = paperStyle.paperPrimary.toArgb()
+                color = if (isDarkPaper) 0xFF171A24.toInt() else paperStyle.paperPrimary.toArgb()
                 alpha = 216
                 style = Paint.Style.FILL
             }

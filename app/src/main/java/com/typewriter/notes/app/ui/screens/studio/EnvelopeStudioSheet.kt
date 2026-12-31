@@ -2,8 +2,14 @@ package com.typewriter.notes.app.ui.screens.studio
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,18 +37,17 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,20 +57,25 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,51 +84,61 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
-import com.typewriter.notes.app.studio.envelope.EnvelopeCardRenderer
+import com.typewriter.notes.app.engine.audio.TypewriterSoundEngine
 import com.typewriter.notes.app.studio.envelope.EnvelopeCodec
 import com.typewriter.notes.app.studio.envelope.EnvelopeConfig
+import com.typewriter.notes.app.studio.envelope.EnvelopeStampStyle
 import com.typewriter.notes.app.studio.envelope.EnvelopeStyle
 import com.typewriter.notes.app.studio.envelope.EnvelopeTemplate
+import com.typewriter.notes.app.studio.envelope.PostmarkStyle
+import com.typewriter.notes.app.studio.envelope.ProceduralPostageStamp
+import com.typewriter.notes.app.studio.envelope.ProceduralPostmarkOverlay
+import com.typewriter.notes.app.studio.envelope.ProceduralWaxSeal
+import com.typewriter.notes.app.studio.envelope.SealEmblem
 import com.typewriter.notes.app.studio.envelope.WaxSealStyle
+import com.typewriter.notes.app.studio.envelope.drawRoyalEmblem
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.productivity.SignaturePoint
 import com.typewriter.notes.app.studio.productivity.SignatureStorage
 import com.typewriter.notes.app.studio.productivity.SignatureStroke
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
-import com.typewriter.notes.app.studio.story.StoryCardRenderer
+import com.typewriter.notes.app.studio.render.rememberWarmedPaperTileRevision
 import com.typewriter.notes.app.studio.typography.InkColorPreset
 import com.typewriter.notes.app.studio.typography.VintageFontSpec
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import com.typewriter.notes.app.ui.theme.paletteFor
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 /**
- * Full-screen Interactive Envelope & Birthday Studio modal allowing users to customize
- * envelope & wax-seal themes, compose wishes/letters, preview the animated seal-breaking
- * letter reveal in-app, share an offline encoded web link, copy the link, or export a PNG card.
+ * Full-screen Interactive 3D Envelope & Postal Studio modal allowing users to craft
+ * physically shaded envelopes, 3D organic wax seals (3-char monograms or 10 Royal Emblems),
+ * perforated stamps & Custom Stamp Maker photos, distressed ink postmarks, preview the
+ * 4-stage physics-based open sequence with synthesized audio, and share compressed short links.
  */
 @Composable
 fun EnvelopeStudioSheet(
     initialConfig: EnvelopeConfig,
     reducedMotion: Boolean = false,
+    soundEngine: TypewriterSoundEngine? = null,
     onDismiss: () -> Unit
 ) {
     val colors = TypecraftTheme.colors
     val themeMode = TypecraftTheme.mode
-    val typography = TypecraftTheme.typography
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
 
     var config by remember(initialConfig) { mutableStateOf(initialConfig) }
     var selectedTemplate by remember { mutableStateOf(EnvelopeTemplate.BLANK_LETTER) }
     var isEnvelopeOpened by remember { mutableStateOf(false) }
-    var isExportingPng by remember { mutableStateOf(false) }
     var showSignaturePad by remember { mutableStateOf(false) }
+    var showCustomStampMaker by remember { mutableStateOf(false) }
+    var customStampBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var signatureRevision by remember { mutableIntStateOf(0) }
     val signatureStrokes = remember(signatureRevision) { SignatureStorage.loadStrokes(context) }
     val hasSignature = signatureStrokes.isNotEmpty()
@@ -131,12 +151,7 @@ fun EnvelopeStudioSheet(
         VintageTypographyCatalog.fontSpecById(config.fontPresetId)
     }
     val inkPreset = remember(config.inkColorId, paperStyle, activePalette) {
-        val resolved = VintageTypographyCatalog.resolveInkPreset(config.inkColorId, activePalette)
-        if (paperStyle.id == PaperStyleRegistry.DEFAULT_DARK_STYLE_ID) {
-            VintageTypographyCatalog.resolveInkPreset(VintageTypographyCatalog.DEFAULT_INK_ID, activePalette)
-        } else {
-            resolved
-        }
+        VintageTypographyCatalog.resolveInkPreset(config.inkColorId, activePalette)
     }
 
     Dialog(
@@ -162,7 +177,15 @@ fun EnvelopeStudioSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(0.95f)
-                    .background(colors.surfaceInset.copy(alpha = 0.45f))
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.surfaceElevated.copy(alpha = 0.65f),
+                                colors.surfaceInset.copy(alpha = 0.85f),
+                                colors.backgroundPrimary
+                            )
+                        )
+                    )
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -172,8 +195,10 @@ fun EnvelopeStudioSheet(
                     fontSpec = fontSpec,
                     inkPreset = inkPreset,
                     signatureStrokes = signatureStrokes,
+                    customStampBitmap = customStampBitmap,
                     isOpened = isEnvelopeOpened,
                     reducedMotion = reducedMotion,
+                    soundEngine = soundEngine,
                     onToggleOpen = { isEnvelopeOpened = !isEnvelopeOpened }
                 )
             }
@@ -243,7 +268,7 @@ fun EnvelopeStudioSheet(
                     }
                 }
 
-                EnvelopeSectionLabel("WAX SEAL")
+                EnvelopeSectionLabel("WAX SEAL FINISH")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -253,11 +278,82 @@ fun EnvelopeStudioSheet(
                     WaxSealStyle.entries.forEach { seal ->
                         WaxSealSwatch(
                             seal = seal,
+                            emblem = config.sealEmblem,
                             initial = config.sanitizedSealInitial(),
                             selected = config.waxSealStyle == seal,
                             onClick = { config = config.copy(waxSealStyle = seal) }
                         )
                     }
+                }
+
+                EnvelopeSectionLabel("SEAL EMBLEM OR MONOGRAM (UP TO 3 CHARS)")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SealEmblem.entries.forEach { emblem ->
+                        SealEmblemChip(
+                            emblem = emblem,
+                            sealStyle = config.waxSealStyle,
+                            selected = config.sealEmblem == emblem,
+                            onClick = { config = config.copy(sealEmblem = emblem) }
+                        )
+                    }
+                }
+
+                EnvelopeSectionLabel("POSTAGE STAMP & CUSTOM MAKER")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EnvelopeStampStyle.entries.forEach { stamp ->
+                        val isCustomTile = stamp == EnvelopeStampStyle.CUSTOM
+                        StampPickerSwatch(
+                            stampStyle = stamp,
+                            customStamp = config.customStamp,
+                            customBitmap = customStampBitmap,
+                            fontFamily = fontSpec.titleFamily,
+                            selected = config.stampStyle == stamp,
+                            isCustomTile = isCustomTile,
+                            onClick = {
+                                if (isCustomTile) {
+                                    config = config.copy(stampStyle = EnvelopeStampStyle.CUSTOM)
+                                    showCustomStampMaker = true
+                                } else {
+                                    config = config.copy(stampStyle = stamp)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                EnvelopeSectionLabel("DISTRESSED INK POSTMARK")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PostmarkStyle.entries.forEach { pm ->
+                        EnvelopeChoiceChip(
+                            label = pm.label,
+                            selected = config.postmarkStyle == pm,
+                            onClick = { config = config.copy(postmarkStyle = pm) }
+                        )
+                    }
+                }
+                if (config.postmarkStyle != PostmarkStyle.NONE) {
+                    EnvelopeFieldInput(
+                        label = "Postmark City / Date",
+                        value = config.postmarkLabel,
+                        placeholder = "MUMBAI · 1957",
+                        onValueChange = { config = config.copy(postmarkLabel = it.take(24)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 EnvelopeSectionLabel("ADDRESSEE & NOTE")
@@ -284,10 +380,10 @@ fun EnvelopeStudioSheet(
                         value = config.sealInitial,
                         placeholder = "T",
                         onValueChange = { raw ->
-                            val clean = raw.uppercase().take(2)
-                            config = config.copy(sealInitial = clean)
+                            val clean = raw.uppercase().take(3)
+                            config = config.copy(sealInitial = clean, sealEmblem = SealEmblem.NONE)
                         },
-                        modifier = Modifier.width(68.dp)
+                        modifier = Modifier.width(76.dp)
                     )
                 }
 
@@ -383,7 +479,6 @@ fun EnvelopeStudioSheet(
             }
 
             EnvelopeActionBar(
-                isExportingPng = isExportingPng,
                 onShareLink = {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -395,35 +490,7 @@ fun EnvelopeStudioSheet(
                 onCopyLink = {
                     val url = EnvelopeCodec.buildShareUrl(config)
                     clipboard.setText(AnnotatedString(url))
-                    Toast.makeText(context, "Interactive envelope link copied", Toast.LENGTH_SHORT).show()
-                },
-                onShareCardPng = {
-                    if (!isExportingPng) {
-                        isExportingPng = true
-                        scope.launch {
-                            val result = withContext(Dispatchers.Default) {
-                                val bitmap = EnvelopeCardRenderer.renderToBitmap(
-                                    context = context,
-                                    config = config,
-                                    palette = activePalette,
-                                    isOpened = isEnvelopeOpened
-                                )
-                                try {
-                                    StoryCardRenderer.savePngToShareCache(context, bitmap)
-                                } finally {
-                                    bitmap.recycle()
-                                }
-                            }
-                            isExportingPng = false
-                            val uri = StoryCardRenderer.uriForSharedCard(context, result)
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "image/png"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share Envelope Card"))
-                        }
-                    }
+                    Toast.makeText(context, "Compact envelope link copied", Toast.LENGTH_SHORT).show()
                 }
             )
         }
@@ -435,6 +502,23 @@ fun EnvelopeStudioSheet(
                     config = config.copy(includeSignature = saved)
                 },
                 onDismiss = { showSignaturePad = false }
+            )
+        }
+
+        if (showCustomStampMaker) {
+            CustomStampMakerSheet(
+                initialSpec = config.customStamp,
+                initialBitmap = customStampBitmap,
+                fontFamily = fontSpec.titleFamily,
+                onApply = { updatedSpec, updatedBitmap ->
+                    customStampBitmap = updatedBitmap
+                    config = config.copy(
+                        stampStyle = EnvelopeStampStyle.CUSTOM,
+                        customStamp = updatedSpec
+                    )
+                    showCustomStampMaker = false
+                },
+                onDismiss = { showCustomStampMaker = false }
             )
         }
     }
@@ -464,7 +548,7 @@ private fun EnvelopeStudioTopBar(
                 style = typography.h2.copy(color = colors.inkPrimary)
             )
             BasicText(
-                text = if (isOpened) "Letter opened — tap seal area to re-seal" else "Tap wax seal to preview animation",
+                text = if (isOpened) "Letter opened — tap Seal to close" else "Tap the wax seal to open",
                 style = typography.metadata.copy(color = colors.inkMuted)
             )
         }
@@ -483,7 +567,7 @@ private fun EnvelopeStudioTopBar(
                         role = Role.Button,
                         onClick = onToggleOpen
                     )
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
                 BasicText(
                     text = if (isOpened) "Seal" else "Open",
@@ -516,6 +600,15 @@ private fun EnvelopeStudioTopBar(
     }
 }
 
+private data class AmbientDustMote(
+    val xFrac: Float,
+    val yFrac: Float,
+    val radiusDp: Float,
+    val phase: Float,
+    val speed: Float,
+    val alpha: Float
+)
+
 @Composable
 private fun InteractiveEnvelopePreview(
     config: EnvelopeConfig,
@@ -523,15 +616,117 @@ private fun InteractiveEnvelopePreview(
     fontSpec: VintageFontSpec,
     inkPreset: InkColorPreset,
     signatureStrokes: List<SignatureStroke>,
+    customStampBitmap: ImageBitmap?,
     isOpened: Boolean,
     reducedMotion: Boolean,
+    soundEngine: TypewriterSoundEngine?,
     onToggleOpen: () -> Unit
 ) {
-    val openProgress by animateFloatAsState(
-        targetValue = if (isOpened) 1f else 0f,
-        animationSpec = tween(durationMillis = if (reducedMotion) 120 else 720, easing = FastOutSlowInEasing),
-        label = "envelopeOpenProgress"
-    )
+    val density = LocalDensity.current
+    val tileRev = rememberWarmedPaperTileRevision(paperStyle)
+    val needsUnfold = remember(config.messageText) { config.shouldUnfoldLetter() }
+
+    // 4-Stage Physics Open Sequence:
+    // 1. sealBreak (crack + lift + scatter)
+    // 2. flapOpen (3D rotationX)
+    // 3. letterExtract (full upward exit out of pocket)
+    // 4. letterUnfold (conditional 3D fold-packet unfold for long/multi-line letters)
+    val sealBreak = remember { Animatable(0f) }
+    val flapOpen = remember { Animatable(0f) }
+    val letterExtract = remember { Animatable(0f) }
+    val letterUnfold = remember { Animatable(1f) }
+    var hasEverInteracted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOpened, needsUnfold, reducedMotion) {
+        if (isOpened) {
+            hasEverInteracted = true
+            if (reducedMotion) {
+                sealBreak.snapTo(1f)
+                flapOpen.snapTo(1f)
+                letterExtract.snapTo(1f)
+                letterUnfold.snapTo(1f)
+            } else {
+                // Stage 1: Wax Seal Break
+                soundEngine?.playSealCrack()
+                sealBreak.animateTo(1f, tween(durationMillis = 190, easing = FastOutSlowInEasing))
+
+                // Stage 2: Top Flap 3D Fold Open
+                flapOpen.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 280f)
+                )
+
+                // Stage 3: Full Letter Extraction upward out of the pocket
+                soundEngine?.playPaperSlide()
+                letterUnfold.snapTo(if (needsUnfold) 0f else 1f)
+                letterExtract.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 210f)
+                )
+
+                // Stage 4: Conditional Unfold if multi-line / long
+                if (needsUnfold) {
+                    delay(45L)
+                    soundEngine?.playPaperUnfold()
+                    letterUnfold.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 240f)
+                    )
+                }
+            }
+        } else {
+            if (!hasEverInteracted) {
+                sealBreak.snapTo(0f)
+                flapOpen.snapTo(0f)
+                letterExtract.snapTo(0f)
+                letterUnfold.snapTo(1f)
+            } else if (reducedMotion) {
+                letterUnfold.snapTo(1f)
+                letterExtract.snapTo(0f)
+                flapOpen.snapTo(0f)
+                sealBreak.snapTo(0f)
+            } else {
+                if (needsUnfold) {
+                    letterUnfold.animateTo(0f, tween(durationMillis = 150))
+                }
+                soundEngine?.playPaperSlide()
+                letterExtract.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 300f))
+                flapOpen.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 320f))
+                sealBreak.animateTo(0f, tween(durationMillis = 180))
+                letterUnfold.snapTo(1f)
+            }
+        }
+    }
+
+    // Instanced floating ambient dust motes (zero per-frame allocations)
+    val motes = remember {
+        val rng = Random(4207)
+        List(18) {
+            AmbientDustMote(
+                xFrac = rng.nextFloat(),
+                yFrac = rng.nextFloat(),
+                radiusDp = 0.8f + rng.nextFloat() * 1.4f,
+                phase = rng.nextFloat() * PI.toFloat() * 2f,
+                speed = 0.6f + rng.nextFloat() * 0.8f,
+                alpha = 0.12f + rng.nextFloat() * 0.22f
+            )
+        }
+    }
+    val motePhase by if (!reducedMotion) {
+        val inf = rememberInfiniteTransition(label = "moteDrift")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = PI.toFloat() * 2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "motePhase"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+
     val interaction = remember { MutableInteractionSource() }
     val envelopeStyle = config.envelopeStyle
     val sealStyle = config.waxSealStyle
@@ -539,20 +734,23 @@ private fun InteractiveEnvelopePreview(
     val flapColor = envelopeStyle.flapColor
     val liningColor = envelopeStyle.liningColor
     val envTextColor = envelopeStyle.textColor
-    val sealWaxColor = sealStyle.waxColor
-    val sealRimColor = sealStyle.rimColor
-    val sealEmblemColor = sealStyle.emblemColor
 
-    val paperSlideOffsetDp = (-104f * openProgress).dp
-    val envelopeShiftDownDp = (58f * openProgress).dp
-    val flapOpenFactor = (openProgress * 1.45f).coerceIn(0f, 1f)
-    val letterAlpha = ((openProgress - 0.12f) / 0.35f).coerceIn(0f, 1f)
-    val sealAlpha = (1f - openProgress * 2.4f).coerceIn(0f, 1f)
+    val flapDeg = flapOpen.value * 174f
+    val flapPastMid = flapDeg > 88f
+    val extractP = letterExtract.value
+    val unfoldP = letterUnfold.value
+    val sealCrackP = sealBreak.value
+
+    // Envelope drops down smoothly while extracted letter rises clear above the pocket lip
+    val envelopeShiftDownDp = (74f * extractP).dp
+    val paperSlideOffsetDp = (-196f * extractP).dp
+    val letterVisible = extractP > 0.02f || flapOpen.value > 0.35f
+    val letterAlpha = (extractP * 2.6f).coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(276.dp)
+            .height(294.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -568,65 +766,127 @@ private fun InteractiveEnvelopePreview(
             },
         contentAlignment = Alignment.Center
     ) {
+        // Ambient floating dust motes & subtle warm stage bloom
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            for (m in motes) {
+                val mx = (m.xFrac * w + sin(motePhase * m.speed + m.phase) * 14.dp.toPx()).coerceIn(0f, w)
+                val my = (m.yFrac * h + cos(motePhase * m.speed * 0.8f + m.phase) * 10.dp.toPx()).coerceIn(0f, h)
+                drawCircle(
+                    color = Color(0xFFFFE7C2).copy(alpha = m.alpha * (0.6f + 0.4f * sin(motePhase + m.phase))),
+                    radius = m.radiusDp.dp.toPx(),
+                    center = Offset(mx, my)
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
-                .width(300.dp)
-                .height(190.dp)
+                .width(304.dp)
+                .height(192.dp)
                 .graphicsLayer { translationY = envelopeShiftDownDp.toPx() }
         ) {
-            // Back lining pocket
+            // 1. Soft Layered Contact Shadow + Physically Shaded Back Lining Pocket
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(0f)
-                    .shadow(10.dp, RoundedCornerShape(8.dp))
             ) {
+                val w = size.width
+                val h = size.height
+                val cr = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+
+                // Ambient + directional contact drop shadow beneath envelope
                 drawRoundRect(
-                    color = liningColor,
-                    cornerRadius = CornerRadius(18f, 18f)
+                    color = Color.Black.copy(alpha = 0.38f),
+                    topLeft = Offset(-4.dp.toPx(), 10.dp.toPx()),
+                    size = Size(w + 8.dp.toPx(), h + 4.dp.toPx()),
+                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
                 )
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.48f),
+                    topLeft = Offset(1.dp.toPx(), 3.dp.toPx()),
+                    size = Size(w - 2.dp.toPx(), h + 1.dp.toPx()),
+                    cornerRadius = cr
+                )
+
+                // Back pocket lining with inner crease shadow
+                drawRoundRect(color = liningColor, cornerRadius = cr)
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent, Color.Black.copy(alpha = 0.14f))
+                    ),
+                    cornerRadius = cr
+                )
+
                 if (envelopeStyle.isAirmail) {
                     val stripeCount = 12
-                    val segment = size.width / stripeCount
+                    val segment = w / stripeCount
                     for (i in 0 until stripeCount) {
                         val stripeColor = if (i % 2 == 0) Color(0xFFB83430) else Color(0xFF28558A)
                         drawRect(
                             color = stripeColor,
                             topLeft = Offset(i * segment + 4f, 0f),
-                            size = Size(segment * 0.55f, 8f)
+                            size = Size(segment * 0.55f, 7.dp.toPx())
                         )
                         drawRect(
                             color = stripeColor,
-                            topLeft = Offset(i * segment + 4f, size.height - 8f),
-                            size = Size(segment * 0.55f, 8f)
+                            topLeft = Offset(i * segment + 4f, h - 7.dp.toPx()),
+                            size = Size(segment * 0.55f, 7.dp.toPx())
                         )
                     }
                 }
             }
 
-            // Sliding Letter Sheet
-            if (letterAlpha > 0.02f) {
+            // 2. Extracted Letter Sheet (slides completely clear of pocket before conditional 3D unfold)
+            if (letterVisible) {
+                val foldedScaleY = if (needsUnfold) (0.58f + 0.42f * unfoldP) else 1f
+                val foldTiltDeg = if (needsUnfold) (1f - unfoldP) * 18f else 0f
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .width(268.dp)
                         .height(216.dp)
-                        .zIndex(if (openProgress > 0.45f) 4f else 1f)
+                        .zIndex(if (extractP > 0.72f) 6f else 1f)
                         .graphicsLayer {
                             translationY = paperSlideOffsetDp.toPx()
                             alpha = letterAlpha
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            scaleY = foldedScaleY
+                            rotationX = foldTiltDeg
+                            cameraDistance = 14f * density.density
                         }
-                        .shadow(8.dp, RoundedCornerShape(4.dp))
+                        .shadow(if (extractP > 0.5f) 14.dp else 4.dp, RoundedCornerShape(4.dp))
                         .clip(RoundedCornerShape(4.dp))
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
+                        @Suppress("UNUSED_VARIABLE")
+                        val rev = tileRev
                         PaperSurfaceRenderer.drawPaperBackdrop(
                             drawScope = this,
                             style = paperStyle,
-                            isDarkContext = paperStyle.id == PaperStyleRegistry.DEFAULT_DARK_STYLE_ID,
+                            isDarkContext = false,
                             showRuledLines = paperStyle.ruledLinesEnabled,
-                            showGrain = false
+                            showGrain = true
                         )
+                        // Shifting highlight ridge & crease shadow during conditional unfold
+                        if (needsUnfold && unfoldP < 0.99f) {
+                            val creaseY = size.height * 0.5f
+                            val creaseShadowAlpha = (1f - unfoldP) * 0.34f
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.46f to Color.Black.copy(alpha = creaseShadowAlpha),
+                                    0.50f to Color.White.copy(alpha = (1f - unfoldP) * 0.45f),
+                                    0.54f to Color.Black.copy(alpha = creaseShadowAlpha * 0.6f),
+                                    1.0f to Color.Transparent
+                                ),
+                                topLeft = Offset(0f, creaseY - 26.dp.toPx()),
+                                size = Size(size.width, 52.dp.toPx())
+                            )
+                        }
                     }
                     val inkColor = inkPreset.primaryInk
                     Column(
@@ -745,57 +1005,134 @@ private fun InteractiveEnvelopePreview(
                 }
             }
 
-            // Front pocket folds & addressee
+            // 3. Physically Shaded Front Pocket with Linen/Paper Grain, Edge Bevels & Subsurface Rim
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .zIndex(2f)
+                    .zIndex(3f)
+                    .clip(RoundedCornerShape(10.dp))
             ) {
                 val w = size.width
                 val h = size.height
+
+                // Left fold with soft cast shadow onto inner pocket
                 val leftFold = Path().apply {
                     moveTo(0f, 0f)
                     lineTo(w * 0.52f, h * 0.55f)
                     lineTo(0f, h)
                     close()
                 }
-                drawPath(leftFold, color = bodyColor.copy(alpha = 0.94f))
+                drawPath(
+                    path = leftFold,
+                    brush = Brush.linearGradient(
+                        colors = listOf(bodyColor, bodyColor.copy(alpha = 0.90f), liningColor.copy(alpha = 0.85f)),
+                        start = Offset(0f, 0f),
+                        end = Offset(w * 0.52f, h * 0.55f)
+                    )
+                )
 
+                // Right fold
                 val rightFold = Path().apply {
                     moveTo(w, 0f)
                     lineTo(w * 0.48f, h * 0.55f)
                     lineTo(w, h)
                     close()
                 }
-                drawPath(rightFold, color = bodyColor.copy(alpha = 0.90f))
+                drawPath(
+                    path = rightFold,
+                    brush = Brush.linearGradient(
+                        colors = listOf(bodyColor.copy(alpha = 0.96f), liningColor.copy(alpha = 0.88f)),
+                        start = Offset(w, 0f),
+                        end = Offset(w * 0.48f, h * 0.55f)
+                    )
+                )
 
+                // Bottom fold with warm bevel highlight along V-seam
                 val bottomFold = Path().apply {
                     moveTo(0f, h)
-                    lineTo(w * 0.5f, h * 0.46f)
+                    lineTo(w * 0.5f, h * 0.45f)
                     lineTo(w, h)
                     close()
                 }
-                drawPath(bottomFold, color = bodyColor)
-                drawLine(
-                    color = liningColor.copy(alpha = 0.45f),
-                    start = Offset(0f, h),
-                    end = Offset(w * 0.5f, h * 0.46f),
-                    strokeWidth = 1.4f
+                drawPath(
+                    path = bottomFold,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(bodyColor, bodyColor.copy(alpha = 0.94f), liningColor.copy(alpha = 0.82f)),
+                        startY = h * 0.45f,
+                        endY = h
+                    )
                 )
                 drawLine(
-                    color = liningColor.copy(alpha = 0.45f),
+                    color = Color.Black.copy(alpha = 0.18f),
+                    start = Offset(0f, h),
+                    end = Offset(w * 0.5f, h * 0.45f),
+                    strokeWidth = 1.6.dp.toPx()
+                )
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.18f),
                     start = Offset(w, h),
-                    end = Offset(w * 0.5f, h * 0.46f),
-                    strokeWidth = 1.4f
+                    end = Offset(w * 0.5f, h * 0.45f),
+                    strokeWidth = 1.6.dp.toPx()
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.22f),
+                    start = Offset(1.dp.toPx(), h),
+                    end = Offset(w * 0.5f, h * 0.45f + 1.2.dp.toPx()),
+                    strokeWidth = 0.8.dp.toPx()
+                )
+
+                // Procedural cardstock micro-grain & fiber flecks across envelope front
+                drawCardstockGrain(seed = envelopeStyle.ordinal * 401 + 77)
+
+                // Subtle outer edge bevel highlight + bottom rim shadow
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.16f),
+                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                    style = Stroke(width = 1.2.dp.toPx())
                 )
             }
 
+            // 4. Perforated Postage Stamp & Distressed Postmark (top-right of envelope)
+            if (config.stampStyle != EnvelopeStampStyle.NONE) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 14.dp)
+                        .zIndex(if (flapPastMid) 4f else 4f)
+                ) {
+                    ProceduralPostageStamp(
+                        stampStyle = config.stampStyle,
+                        customStamp = config.customStamp,
+                        customBitmap = customStampBitmap,
+                        fontFamily = fontSpec.titleFamily,
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(54.dp)
+                            .shadow(3.dp)
+                    )
+                }
+            }
+            if (config.postmarkStyle != PostmarkStyle.NONE) {
+                ProceduralPostmarkOverlay(
+                    style = config.postmarkStyle,
+                    label = config.postmarkLabel,
+                    inkColor = envTextColor,
+                    fontFamily = fontSpec.bodyFamily,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 18.dp, end = 34.dp)
+                        .size(56.dp)
+                        .zIndex(4.5f)
+                )
+            }
+
+            // 5. Addressee on front bottom fold
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 14.dp)
-                    .zIndex(3f)
-                    .alpha(1f - openProgress * 0.65f),
+                    .zIndex(4f)
+                    .alpha(1f - extractP * 0.60f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 BasicText(
@@ -820,60 +1157,88 @@ private fun InteractiveEnvelopePreview(
                 )
             }
 
-            // Animated top flap
+            // 6. 3D Perspective Top Flap (rotationX around top edge with animated normal light)
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(106.dp)
+                    .height(112.dp)
                     .align(Alignment.TopCenter)
-                    .zIndex(if (flapOpenFactor > 0.5f) 0f else 5f)
+                    .zIndex(if (flapPastMid) 1f else 5f)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        rotationX = -flapDeg
+                        cameraDistance = 12f * density.density
+                    }
             ) {
-                val tipY = size.height * (1f - flapOpenFactor * 1.65f)
+                val w = size.width
+                val h = size.height
                 val flapPath = Path().apply {
                     moveTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width * 0.5f, tipY)
+                    lineTo(w, 0f)
+                    lineTo(w * 0.5f, h)
                     close()
                 }
-                drawPath(flapPath, color = if (flapOpenFactor > 0.5f) liningColor else flapColor)
+                if (!flapPastMid) {
+                    // Cast shadow from closed flap onto pocket below
+                    val shadowPath = Path().apply {
+                        moveTo(0f, 2.dp.toPx())
+                        lineTo(w, 2.dp.toPx())
+                        lineTo(w * 0.5f, h + 5.dp.toPx())
+                        close()
+                    }
+                    drawPath(shadowPath, Color.Black.copy(alpha = 0.24f * (1f - flapOpen.value)))
+                }
+
+                // Dynamic normal-like light shift as flap opens
+                val lightShift = (flapDeg / 90f).coerceIn(0f, 1f)
+                val baseFill = if (flapPastMid) liningColor else flapColor
+                drawPath(
+                    path = flapPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            baseFill,
+                            baseFill.copy(alpha = 0.94f),
+                            Color(0xFFFFF3DC).copy(alpha = 0.14f * (1f - lightShift))
+                        )
+                    )
+                )
+                clipPath(flapPath) {
+                    drawCardstockGrain(seed = envelopeStyle.ordinal * 401 + 19)
+                }
+                // Warm subsurface rim along flap edges
+                drawPath(
+                    path = flapPath,
+                    color = Color.White.copy(alpha = 0.18f),
+                    style = Stroke(width = 1.dp.toPx())
+                )
             }
 
-            // Wax seal
-            if (sealAlpha > 0.02f) {
+            // 7. Ultra-Realistic 3D Melted Wax Seal with Break / Crack Impulse
+            if (sealCrackP < 0.98f) {
+                val sealLiftPx = with(density) { (-22f * sealCrackP).dp.toPx() }
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(top = 10.dp)
-                        .size(48.dp)
-                        .zIndex(6f)
+                        .padding(top = 14.dp)
+                        .size(64.dp)
+                        .zIndex(7f)
                         .graphicsLayer {
-                            alpha = sealAlpha
-                            val scale = 1f + openProgress * 0.25f
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .shadow(6.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(sealWaxColor)
-                        .border(2.5.dp, sealRimColor, CircleShape),
+                            alpha = (1f - sealCrackP).coerceIn(0f, 1f)
+                            translationY = sealLiftPx
+                            val popScale = 1f + sin(sealCrackP * PI.toFloat()) * 0.18f + sealCrackP * 0.12f
+                            scaleX = popScale
+                            scaleY = popScale
+                            rotationZ = sealCrackP * -12f
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(
-                            color = sealEmblemColor.copy(alpha = 0.28f),
-                            radius = size.minDimension * 0.36f,
-                            style = Stroke(width = 1.3f)
-                        )
-                    }
-                    BasicText(
-                        text = config.sanitizedSealInitial(),
-                        style = androidx.compose.ui.text.TextStyle(
-                            fontFamily = fontSpec.titleFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontStyle = FontStyle.Normal,
-                            fontSize = 15.sp,
-                            color = sealEmblemColor
-                        )
+                    ProceduralWaxSeal(
+                        sealStyle = sealStyle,
+                        emblem = config.sealEmblem,
+                        initials = config.sanitizedSealInitial(),
+                        fontFamily = fontSpec.titleFamily,
+                        lightAngleOffset = flapOpen.value * 0.8f,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
@@ -881,12 +1246,38 @@ private fun InteractiveEnvelopePreview(
     }
 }
 
+private fun DrawScope.drawCardstockGrain(seed: Int) {
+    val w = size.width
+    val h = size.height
+    val rng = Random(seed)
+    for (i in 0 until 140) {
+        val gx = rng.nextFloat() * w
+        val gy = rng.nextFloat() * h
+        val isLight = i % 2 == 0
+        drawCircle(
+            color = (if (isLight) Color.White else Color.Black).copy(alpha = 0.032f + rng.nextFloat() * 0.028f),
+            radius = 0.55f + rng.nextFloat() * 0.9f,
+            center = Offset(gx, gy)
+        )
+    }
+    for (i in 0 until 24) {
+        val x0 = rng.nextFloat() * w
+        val y0 = rng.nextFloat() * h
+        val len = 6f + rng.nextFloat() * 14f
+        val a = rng.nextFloat() * PI.toFloat() * 2f
+        drawLine(
+            color = Color.Black.copy(alpha = 0.035f),
+            start = Offset(x0, y0),
+            end = Offset(x0 + cos(a) * len, y0 + sin(a) * len),
+            strokeWidth = 0.7f
+        )
+    }
+}
+
 @Composable
 private fun EnvelopeActionBar(
-    isExportingPng: Boolean,
     onShareLink: () -> Unit,
-    onCopyLink: () -> Unit,
-    onShareCardPng: () -> Unit
+    onCopyLink: () -> Unit
 ) {
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
@@ -903,7 +1294,7 @@ private fun EnvelopeActionBar(
         val shareInteraction = remember { MutableInteractionSource() }
         Row(
             modifier = Modifier
-                .weight(1.25f)
+                .weight(1.35f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.controlSelectedSurface)
                 .clickable(
@@ -912,7 +1303,7 @@ private fun EnvelopeActionBar(
                     role = Role.Button,
                     onClick = onShareLink
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -942,7 +1333,7 @@ private fun EnvelopeActionBar(
                     role = Role.Button,
                     onClick = onCopyLink
                 )
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -952,50 +1343,12 @@ private fun EnvelopeActionBar(
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             BasicText(
                 text = "Copy",
                 style = typography.controlLabel.copy(color = colors.inkPrimary),
                 maxLines = 1
             )
-        }
-
-        val pngInteraction = remember { MutableInteractionSource() }
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.controlSurface)
-                .clickable(
-                    interactionSource = pngInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onShareCardPng
-                )
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isExportingPng) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(15.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.inkPrimary
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Image,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                BasicText(
-                    text = "Card PNG",
-                    style = typography.controlLabel.copy(color = colors.inkPrimary),
-                    maxLines = 1
-                )
-            }
         }
     }
 }
@@ -1104,6 +1457,7 @@ private fun EnvelopeStyleSwatch(
 @Composable
 private fun WaxSealSwatch(
     seal: WaxSealStyle,
+    emblem: SealEmblem,
     initial: String,
     selected: Boolean,
     onClick: () -> Unit
@@ -1133,29 +1487,168 @@ private fun WaxSealSwatch(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(seal.waxColor)
-                .border(1.5.dp, seal.rimColor, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            BasicText(
-                text = initial.take(1),
-                style = androidx.compose.ui.text.TextStyle(
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = seal.emblemColor
-                )
-            )
-        }
+        ProceduralWaxSeal(
+            sealStyle = seal,
+            emblem = emblem,
+            initials = initial,
+            fontFamily = typography.h3.fontFamily ?: androidx.compose.ui.text.font.FontFamily.Serif,
+            isMiniSwatch = true,
+            modifier = Modifier.size(22.dp)
+        )
         BasicText(
             text = seal.label,
             style = typography.controlLabel.copy(
                 color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
             ),
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SealEmblemChip(
+    emblem: SealEmblem,
+    sealStyle: WaxSealStyle,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, colors.capsuleAccent, RoundedCornerShape(9.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (emblem == SealEmblem.NONE) {
+            BasicText(
+                text = "Aa",
+                style = typography.controlLabel.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) colors.onSelectedControlSurface else colors.inkPrimary
+                )
+            )
+        } else {
+            Canvas(modifier = Modifier.size(16.dp)) {
+                drawRoyalEmblem(
+                    emblem = emblem,
+                    cx = size.width * 0.5f,
+                    cy = size.height * 0.5f,
+                    r = size.minDimension * 0.44f,
+                    color = if (selected) colors.onSelectedControlSurface else sealStyle.subsurfaceGlow
+                )
+            }
+        }
+        BasicText(
+            text = emblem.label,
+            style = typography.controlLabel.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun StampPickerSwatch(
+    stampStyle: EnvelopeStampStyle,
+    customStamp: com.typewriter.notes.app.studio.envelope.CustomStampSpec,
+    customBitmap: ImageBitmap?,
+    fontFamily: androidx.compose.ui.text.font.FontFamily,
+    selected: Boolean,
+    isCustomTile: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = TypecraftTheme.colors
+    val typography = TypecraftTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .width(66.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, colors.capsuleAccent, RoundedCornerShape(8.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .padding(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .height(38.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (stampStyle == EnvelopeStampStyle.NONE) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(0.8.dp, colors.inkMuted.copy(alpha = 0.4f), RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BasicText(
+                        text = "—",
+                        style = typography.controlLabel.copy(color = colors.inkMuted)
+                    )
+                }
+            } else {
+                ProceduralPostageStamp(
+                    stampStyle = stampStyle,
+                    customStamp = customStamp,
+                    customBitmap = customBitmap,
+                    fontFamily = fontFamily,
+                    compactText = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (isCustomTile) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.capsuleAccent,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(11.dp)
+                    )
+                }
+            }
+        }
+        BasicText(
+            text = stampStyle.label,
+            style = typography.controlLabel.copy(
+                color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary,
+                fontSize = 9.sp
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1216,6 +1709,7 @@ private fun EnvelopePaperChip(
     val colors = TypecraftTheme.colors
     val typography = TypecraftTheme.typography
     val interaction = remember { MutableInteractionSource() }
+    val tileRev = rememberWarmedPaperTileRevision(style)
 
     Column(
         modifier = Modifier
@@ -1245,12 +1739,14 @@ private fun EnvelopePaperChip(
                 .height(28.dp)
                 .clip(RoundedCornerShape(4.dp))
         ) {
+            @Suppress("UNUSED_VARIABLE")
+            val rev = tileRev
             PaperSurfaceRenderer.drawPaperBackdrop(
                 drawScope = this,
                 style = style,
-                isDarkContext = style.id == PaperStyleRegistry.DEFAULT_DARK_STYLE_ID,
+                isDarkContext = false,
                 showRuledLines = style.ruledLinesEnabled,
-                showGrain = false
+                showGrain = true
             )
         }
         BasicText(
@@ -1274,7 +1770,7 @@ private fun EnvelopeFontChip(
     val typography = TypecraftTheme.typography
     val interaction = remember { MutableInteractionSource() }
 
-    Row(
+    Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) colors.controlSelectedSurface else colors.surfaceInset)
@@ -1291,21 +1787,12 @@ private fun EnvelopeFontChip(
                 role = Role.RadioButton,
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
-        BasicText(
-            text = "Aa",
-            style = typography.metadata.copy(
-                fontFamily = spec.bodyFamily,
-                fontWeight = spec.bodyWeight,
-                color = if (selected) colors.onSelectedControlSurface else colors.inkPrimary
-            )
-        )
         BasicText(
             text = spec.displayName,
             style = typography.controlLabel.copy(
+                fontFamily = spec.bodyFamily,
                 color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
             ),
             maxLines = 1
@@ -1341,21 +1828,21 @@ private fun EnvelopeInkChip(
                 onClick = onClick
             )
             .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(12.dp)
                 .clip(CircleShape)
                 .background(preset.primaryInk)
-                .border(0.5.dp, colors.hairlineBorder, CircleShape)
         )
         BasicText(
             text = preset.displayName,
             style = typography.controlLabel.copy(
                 color = if (selected) colors.onSelectedControlSurface else colors.inkSecondary
-            )
+            ),
+            maxLines = 1
         )
     }
 }

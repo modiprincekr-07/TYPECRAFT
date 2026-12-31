@@ -1,8 +1,15 @@
 package com.typewriter.notes.app.ui.screens.editor
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -119,6 +126,7 @@ import com.typewriter.notes.app.engine.physics.rememberMechanicalPhysicsEngine
 import com.typewriter.notes.app.studio.envelope.EnvelopeConfig
 import com.typewriter.notes.app.studio.garden.GardenMode
 import com.typewriter.notes.app.studio.garden.TypeGardenOverlay
+import com.typewriter.notes.app.studio.paper.PaperPatternType
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.print.PrintStudioConfig
 import com.typewriter.notes.app.studio.productivity.InNoteSearchEngine
@@ -187,6 +195,7 @@ fun HomeEditorScreen(
     hostedInPager: Boolean = false,
     onNoteCreated: ((Long) -> Unit)? = null,
     onSelectGardenMode: ((GardenMode) -> Unit)? = null,
+    onSelectPaperStyle: ((String) -> Unit)? = null,
     onOpenSettings: () -> Unit = {},
     onSliderDragActiveChange: (Boolean) -> Unit = {},
     onSelectionActiveChange: (Boolean) -> Unit = {},
@@ -1535,6 +1544,20 @@ fun HomeEditorScreen(
                 }
             }
 
+            val contentPaddingH = when (activePaperStyle.patternType) {
+                PaperPatternType.STAMP_STITCHED,
+                PaperPatternType.POSTAGE_DARK_EDGE,
+                PaperPatternType.COLLAGE_JOURNAL,
+                PaperPatternType.DISTRESSED_PARCHMENT -> 24.dp
+                else -> 22.dp
+            }
+            val contentPaddingV = when (activePaperStyle.patternType) {
+                PaperPatternType.STAMP_STITCHED,
+                PaperPatternType.POSTAGE_DARK_EDGE,
+                PaperPatternType.COLLAGE_JOURNAL -> 18.dp
+                else -> 14.dp
+            }
+            val isTypingAnimActive = studioPreferences.typingAnimationEnabled && !studioPreferences.reducedMotion
             val paperFieldsContent: @Composable () -> Unit = {
                 CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
                     Column(
@@ -1542,7 +1565,7 @@ fun HomeEditorScreen(
                             .fillMaxWidth()
                             .onGloballyPositioned { contentColumnCoords = it }
                             .onSizeChanged { paperContentHeightPx = it.height }
-                            .padding(horizontal = 22.dp, vertical = 14.dp),
+                            .padding(horizontal = contentPaddingH, vertical = contentPaddingV),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EditorialTextField(
@@ -1564,6 +1587,9 @@ fun HomeEditorScreen(
                             keyboardActions = KeyboardActions(
                                 onNext = { subtitleFocusRequester.requestFocus() }
                             ),
+                            typingAnimationEnabled = isTypingAnimActive,
+                            paperRevealTint = activePaperStyle.paperPrimary,
+                            liquidCursorColor = colors.caretColor,
                             onLayout = { titleLayout = it },
                             onPositioned = { titleCoords = it },
                             onFocusedChange = { focused ->
@@ -1591,6 +1617,9 @@ fun HomeEditorScreen(
                             keyboardActions = KeyboardActions(
                                 onNext = { bodyFocusRequester.requestFocus() }
                             ),
+                            typingAnimationEnabled = isTypingAnimActive,
+                            paperRevealTint = activePaperStyle.paperPrimary,
+                            liquidCursorColor = colors.caretColor,
                             extraModifier = Modifier.focusRequester(subtitleFocusRequester),
                             onLayout = { subtitleLayout = it },
                             onPositioned = { subtitleCoords = it },
@@ -1613,6 +1642,9 @@ fun HomeEditorScreen(
                             placeholderColor = paperColors.paperInkMuted,
                             imeAction = ImeAction.Default,
                             minHeightDp = 38,
+                            typingAnimationEnabled = isTypingAnimActive,
+                            paperRevealTint = activePaperStyle.paperPrimary,
+                            liquidCursorColor = colors.caretColor,
                             extraModifier = checklistTapModifier.focusRequester(bodyFocusRequester),
                             onLayout = { bodyLayout = it },
                             onPositioned = { bodyCoords = it },
@@ -1982,7 +2014,9 @@ fun HomeEditorScreen(
                 controlsDataStore.resetAllToDefaults()
             }
         },
-        onDismiss = { isStudioSheetVisible = false }
+        onDismiss = { isStudioSheetVisible = false },
+        paperStyleId = activePaperStyle.id,
+        onSelectPaperStyle = onSelectPaperStyle
     )
 
     storyCardConfig?.let { activeCardConfig ->
@@ -2003,6 +2037,7 @@ fun HomeEditorScreen(
         EnvelopeStudioSheet(
             initialConfig = activeEnvelopeConfig,
             reducedMotion = studioPreferences.reducedMotion,
+            soundEngine = soundEngine,
             onDismiss = { envelopeConfig = null }
         )
     }
@@ -2087,11 +2122,133 @@ private fun EditorialTextField(
     imeAction: ImeAction,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     minHeightDp: Int = 0,
+    typingAnimationEnabled: Boolean = false,
+    paperRevealTint: Color = Color.Transparent,
+    liquidCursorColor: Color = Color.Transparent,
     extraModifier: Modifier = Modifier,
     onLayout: (TextLayoutResult) -> Unit,
     onPositioned: (LayoutCoordinates) -> Unit,
     onFocusedChange: (Boolean) -> Unit
 ) {
+    val animModifier = if (typingAnimationEnabled) {
+        val animScope = rememberCoroutineScope()
+        var isFieldFocused by remember { mutableStateOf(false) }
+        var lastTextLen by remember { mutableIntStateOf(value.text.length) }
+        var revealedCharIdx by remember { mutableIntStateOf(-1) }
+        var latestLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+        val revealProgress = remember { Animatable(1f) }
+        val liquidCursorX = remember { Animatable(0f) }
+        val liquidCursorY = remember { Animatable(0f) }
+        val liquidCursorH = remember { Animatable(24f) }
+        var hasCursorAnchor by remember { mutableStateOf(false) }
+        val cursorStretch = remember { Animatable(1f) }
+
+        LaunchedEffect(value.text, value.selection) {
+            val newLen = value.text.length
+            if (newLen == lastTextLen + 1 && value.selection.collapsed && value.selection.end > 0) {
+                revealedCharIdx = value.selection.end - 1
+                revealProgress.snapTo(0f)
+                animScope.launch {
+                    revealProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                    )
+                }
+                cursorStretch.snapTo(1.24f)
+                animScope.launch {
+                    cursorStretch.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f)
+                    )
+                }
+            }
+            lastTextLen = newLen
+
+            val layout = latestLayout
+            if (layout != null && isFieldFocused && value.selection.collapsed) {
+                val safeOffset = value.selection.end.coerceIn(0, layout.layoutInput.text.length)
+                val rect = layout.getCursorRect(safeOffset)
+                if (!hasCursorAnchor) {
+                    hasCursorAnchor = true
+                    liquidCursorX.snapTo(rect.left)
+                    liquidCursorY.snapTo(rect.top)
+                    liquidCursorH.snapTo(rect.height.coerceAtLeast(12f))
+                } else {
+                    animScope.launch {
+                        liquidCursorX.animateTo(
+                            targetValue = rect.left,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 1150f)
+                        )
+                    }
+                    animScope.launch {
+                        liquidCursorY.animateTo(
+                            targetValue = rect.top,
+                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 980f)
+                        )
+                    }
+                    animScope.launch {
+                        liquidCursorH.animateTo(
+                            targetValue = rect.height.coerceAtLeast(12f),
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 980f)
+                        )
+                    }
+                }
+            }
+        }
+
+        Modifier
+            .onFocusChanged { isFieldFocused = it.isFocused }
+            .drawWithContent {
+                drawContent()
+                val layout = latestLayout
+                val p = revealProgress.value
+                if (layout != null && p < 0.99f) {
+                    val idx = revealedCharIdx
+                    if (idx in 0 until layout.layoutInput.text.length) {
+                        val box = layout.getBoundingBox(idx)
+                        val slideOffset = (1f - p) * box.height * 0.18f
+                        drawRect(
+                            color = paperRevealTint.copy(alpha = ((1f - p) * 0.88f).coerceIn(0f, 1f)),
+                            topLeft = Offset(box.left, box.top),
+                            size = Size(box.width.coerceAtLeast(1f), (box.height - slideOffset).coerceAtLeast(0f))
+                        )
+                        val bloomAlpha = (sin(p * PI.toFloat()) * 0.16f).coerceIn(0f, 0.2f)
+                        if (bloomAlpha > 0.01f) {
+                            drawCircle(
+                                color = textStyle.color.copy(alpha = bloomAlpha),
+                                radius = maxOf(box.width, box.height) * 0.55f,
+                                center = box.center
+                            )
+                        }
+                    }
+                }
+                if (isFieldFocused && value.selection.collapsed && hasCursorAnchor) {
+                    val baseH = liquidCursorH.value
+                    val stretchedH = baseH * cursorStretch.value
+                    val topY = liquidCursorY.value - (stretchedH - baseH) * 0.5f
+                    val barW = 2.2.dp.toPx()
+                    val cx = liquidCursorX.value
+                    drawRoundRect(
+                        color = liquidCursorColor.copy(alpha = 0.22f),
+                        topLeft = Offset(cx - 2.dp.toPx(), topY - 1.dp.toPx()),
+                        size = Size(barW + 4.dp.toPx(), stretchedH + 2.dp.toPx()),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = liquidCursorColor.copy(alpha = 0.92f),
+                        topLeft = Offset(cx, topY),
+                        size = Size(barW, stretchedH),
+                        cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f)
+                    )
+                }
+            } to { result: TextLayoutResult ->
+            latestLayout = result
+            onLayout(result)
+        }
+    } else {
+        Modifier to onLayout
+    }
+
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -2103,11 +2260,12 @@ private fun EditorialTextField(
             imeAction = imeAction
         ),
         keyboardActions = keyboardActions,
-        onTextLayout = onLayout,
+        onTextLayout = animModifier.second,
         modifier = Modifier
             .fillMaxWidth()
             .then(if (minHeightDp > 0) Modifier.defaultMinSize(minHeight = minHeightDp.dp) else Modifier)
             .then(extraModifier)
+            .then(animModifier.first)
             .onGloballyPositioned(onPositioned)
             .onFocusChanged { state ->
                 onFocusedChange(state.isFocused)

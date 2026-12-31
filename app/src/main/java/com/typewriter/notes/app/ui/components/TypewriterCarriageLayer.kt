@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.typewriter.notes.app.data.local.EditorControlSettings
 import com.typewriter.notes.app.engine.physics.MechanicalPhysicsEngine
+import com.typewriter.notes.app.studio.paper.PaperPatternType
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.ui.theme.TypecraftColorPalette
@@ -110,8 +111,17 @@ fun PaperAtmosphereLightingLayer(
 
         if (isTorchOn) {
             // Focus dark-mode shadow outside the platen/typing spotlight cone so upper paper stays moody
+            // while keeping mid-tone kraft/parchment textures crisp and readable.
+            val isMidTonePaper = resolvedPaper.patternType in setOf(
+                PaperPatternType.STAMP_STITCHED,
+                PaperPatternType.POSTAGE_DARK_EDGE,
+                PaperPatternType.LINEN_WEAVE,
+                PaperPatternType.DISTRESSED_PARCHMENT
+            )
             val darknessAlpha = if (colors.isDark) {
-                (0.46f + controls.low * 0.28f).coerceIn(0.32f, 0.74f)
+                val base = if (isMidTonePaper) 0.30f else 0.44f
+                val span = if (isMidTonePaper) 0.20f else 0.28f
+                (base + controls.low * span).coerceIn(0.24f, if (isMidTonePaper) 0.50f else 0.72f)
             } else {
                 (0.11f + controls.low * 0.14f).coerceIn(0.08f, 0.26f)
             }

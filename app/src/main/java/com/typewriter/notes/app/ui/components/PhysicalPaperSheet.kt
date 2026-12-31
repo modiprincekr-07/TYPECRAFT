@@ -28,9 +28,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.typewriter.notes.app.studio.paper.PaperPatternType
 import com.typewriter.notes.app.studio.paper.PaperStyle
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
+import com.typewriter.notes.app.studio.render.rememberWarmedPaperTileRevision
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -199,24 +201,45 @@ fun PhysicalPaperSheet(
     val quantizedCurl = (curlProgress * 40f).roundToInt() / 40f
 
     val paperShape = remember(
+        resolvedStyle.patternType,
         topCornerPx,
         bottomCornerPx,
         deckleAmpPx,
         effectiveFoldPx,
         quantizedCurl,
         curlSagDipPx,
-        curlSideInsetPx
+        curlSideInsetPx,
+        density
     ) {
-        vintagePaperShape(
-            topCornerPx = topCornerPx,
-            bottomCornerPx = bottomCornerPx,
-            deckleAmplitudePx = deckleAmpPx,
-            foldSizePx = effectiveFoldPx,
-            curlAmount = quantizedCurl,
-            curlSagDipPx = curlSagDipPx,
-            curlSideInsetPx = curlSideInsetPx
-        )
+        if (resolvedStyle.patternType == PaperPatternType.STAMP_STITCHED ||
+            resolvedStyle.patternType == PaperPatternType.POSTAGE_DARK_EDGE
+        ) {
+            val notchR = with(density) { 4.2.dp.toPx() }
+            val notchPitch = with(density) { 12.5.dp.toPx() }
+            GenericShape { size, _ ->
+                addPath(
+                    PaperSurfaceRenderer.buildStampPerimeterPath(
+                        w = size.width,
+                        h = size.height,
+                        notchRadiusPx = notchR,
+                        notchPitchPx = notchPitch,
+                        flatBottomEdge = true
+                    )
+                )
+            }
+        } else {
+            vintagePaperShape(
+                topCornerPx = topCornerPx,
+                bottomCornerPx = bottomCornerPx,
+                deckleAmplitudePx = deckleAmpPx,
+                foldSizePx = effectiveFoldPx,
+                curlAmount = quantizedCurl,
+                curlSagDipPx = curlSagDipPx,
+                curlSideInsetPx = curlSideInsetPx
+            )
+        }
     }
+    val tileRevision = rememberWarmedPaperTileRevision(resolvedStyle)
 
     Box(
         modifier = modifier
@@ -263,12 +286,10 @@ fun PhysicalPaperSheet(
                 )
             }
             .clip(paperShape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(resolvedStyle.paperPrimary, resolvedStyle.paperSecondary)
-                )
-            )
             .drawWithCache {
+                // Capture warmed tile revision so DrawScope updates once background generation finishes
+                @Suppress("UNUSED_VARIABLE")
+                val rev = tileRevision
                 val w = size.width
                 val topThicknessLine = Path().apply {
                     moveTo(topCornerPx, 0.8f)
@@ -276,15 +297,14 @@ fun PhysicalPaperSheet(
                 }
 
                 onDrawBehind {
-                    PaperSurfaceRenderer.drawPaperEdgeShading(
+                    PaperSurfaceRenderer.drawPaperBackdrop(
                         drawScope = this,
                         style = resolvedStyle,
-                        isDarkContext = colors.isDark
-                    )
-                    PaperSurfaceRenderer.drawPaperPattern(
-                        drawScope = this,
-                        style = resolvedStyle,
-                        showRuledLines = resolvedStyle.ruledLinesEnabled
+                        isDarkContext = colors.isDark,
+                        showRuledLines = resolvedStyle.ruledLinesEnabled,
+                        showGrain = true,
+                        drawOuterCutouts = false,
+                        flatBottomEdge = true
                     )
                     drawPath(
                         path = topThicknessLine,
@@ -365,10 +385,6 @@ fun PhysicalPaperSheet(
                 }
             }
     ) {
-        PaperGrainOverlay(
-            grainColor = resolvedStyle.grainColor,
-            grainAlpha = resolvedStyle.grainAlpha
-        )
         content()
     }
 }

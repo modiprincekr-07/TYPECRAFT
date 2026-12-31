@@ -64,6 +64,7 @@ import com.typewriter.notes.app.studio.garden.TypeGardenRenderer
 import com.typewriter.notes.app.studio.garden.drawTypeGardenScene
 import com.typewriter.notes.app.studio.paper.PaperStyleRegistry
 import com.typewriter.notes.app.studio.render.PaperSurfaceRenderer
+import com.typewriter.notes.app.studio.render.rememberWarmedPaperTileRevision
 import com.typewriter.notes.app.studio.story.StoryCardRenderer
 import com.typewriter.notes.app.studio.typography.VintageTypographyCatalog
 import com.typewriter.notes.app.ui.theme.TypecraftTheme
@@ -130,7 +131,8 @@ fun TypeGardenSheet(
             palette = staticPalette
         )
     }
-    val isDarkPreviewPaper = resolvedPaperStyle.id == PaperStyleRegistry.DEFAULT_DARK_STYLE_ID
+    val tileRev = rememberWarmedPaperTileRevision(resolvedPaperStyle)
+    val isDarkPreviewPaper = artworkMode == GardenMode.MIDNIGHT_GARDEN
     val previewInkColor = remember(isDarkPreviewPaper) {
         if (isDarkPreviewPaper) Color(0xFFEBE2D2) else VintageTypographyCatalog.defaultPaperInk.primaryInk
     }
@@ -228,13 +230,18 @@ fun TypeGardenSheet(
                         .clip(RoundedCornerShape(8.dp))
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
+                        @Suppress("UNUSED_VARIABLE")
+                        val rev = tileRev
                         PaperSurfaceRenderer.drawPaperBackdrop(
                             drawScope = this,
                             style = resolvedPaperStyle,
                             isDarkContext = isDarkPreviewPaper,
                             showRuledLines = resolvedPaperStyle.ruledLinesEnabled,
-                            showGrain = false
+                            showGrain = true
                         )
+                        if (isDarkPreviewPaper) {
+                            drawRect(color = Color(0xFF13161E).copy(alpha = 0.84f))
+                        }
                         drawTypeGardenScene(
                             scene = scene,
                             alphaScale = 0.94f,
@@ -249,7 +256,10 @@ fun TypeGardenSheet(
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 20.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(resolvedPaperStyle.paperPrimary.copy(alpha = 0.85f))
+                                .background(
+                                    (if (isDarkPreviewPaper) Color(0xFF171A24) else resolvedPaperStyle.paperPrimary)
+                                        .copy(alpha = 0.85f)
+                                )
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Column(

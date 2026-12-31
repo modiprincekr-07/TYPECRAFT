@@ -30,6 +30,12 @@ enum class TypewriterSoundType(val fileName: String, val durationMs: Int) {
     SAVE_TICK("save_tick_v3.wav", 30)
 }
 
+enum class EnvelopeSoundType(val fileName: String, val durationMs: Int) {
+    SEAL_CRACK("seal_crack_v1.wav", 120),
+    PAPER_SLIDE("paper_slide_v1.wav", 260),
+    PAPER_UNFOLD("paper_unfold_v1.wav", 240)
+}
+
 /**
  * Pure-Kotlin 16-bit 44.1kHz mono PCM WAV synthesizer generating authentic damped mechanical
  * typewriter acoustics (filtered noise bursts, metallic hammer pings, woody chassis thuds,
@@ -198,6 +204,81 @@ object WavSampleSynthesizer {
         return encodePcm16MonoWav(pcm, SAMPLE_RATE_HZ)
     }
 
+    fun synthesizeEnvelopeWavBytes(type: EnvelopeSoundType): ByteArray {
+        val sampleCount = ((SAMPLE_RATE_HZ * type.durationMs) / 1000).coerceAtLeast(64)
+        val pcm = ShortArray(sampleCount)
+        var rngState = (type.ordinal + 11) * 0x45D9F3B
+        var b0 = 0.0
+        var b1 = 0.0
+        var b2 = 0.0
+        var prevWhite = 0.0
+        var hpState = 0.0
+
+        fun nextWhite(): Double {
+            rngState = rngState xor (rngState shl 13)
+            rngState = rngState xor (rngState ushr 17)
+            rngState = rngState xor (rngState shl 5)
+            return ((rngState and 0x7FFFFFFF).toDouble() / 0x7FFFFFFF.toDouble()) * 2.0 - 1.0
+        }
+
+        fun nextPink(white: Double): Double {
+            b0 = 0.99765 * b0 + white * 0.0990460
+            b1 = 0.96300 * b1 + white * 0.2965164
+            b2 = 0.57000 * b2 + white * 1.0526913
+            return ((b0 + b1 + b2 + white * 0.1848) * 0.24).coerceIn(-1.0, 1.0)
+        }
+
+        fun nextCrisp(white: Double): Double {
+            hpState = 0.72 * (hpState + white - prevWhite)
+            prevWhite = white
+            return hpState.coerceIn(-1.0, 1.0)
+        }
+
+        for (i in 0 until sampleCount) {
+            val t = i.toDouble() / SAMPLE_RATE_HZ.toDouble()
+            val white = nextWhite()
+            val pink = nextPink(white)
+            val crisp = nextCrisp(white)
+
+            val rawSample = when (type) {
+                EnvelopeSoundType.SEAL_CRACK -> {
+                    val crack1 = (crisp * 0.75 + pink * 0.25) * exp(-t * 280.0) * 0.78 +
+                        sin(TWO_PI * 1450.0 * t) * exp(-t * 220.0) * 0.32 +
+                        sin(TWO_PI * 360.0 * t) * exp(-t * 140.0) * 0.28
+                    val tSnap = t - 0.018
+                    val snap2 = if (tSnap >= 0.0) {
+                        (crisp * 0.80 + pink * 0.20) * exp(-tSnap * 320.0) * 0.64 +
+                            sin(TWO_PI * 2180.0 * tSnap) * exp(-tSnap * 290.0) * 0.26
+                    } else {
+                        0.0
+                    }
+                    tanh((crack1 + snap2) * 1.35) * 0.88
+                }
+                EnvelopeSoundType.PAPER_SLIDE -> {
+                    val env = (1.0 - exp(-t * 28.0)) * exp(-t * 9.5)
+                    val flutter = 0.78 + 0.22 * sin(TWO_PI * 34.0 * t)
+                    val rustle = (pink * 0.55 + crisp * 0.45) * env * flutter * 0.76
+                    tanh(rustle * 1.25) * 0.78
+                }
+                EnvelopeSoundType.PAPER_UNFOLD -> {
+                    val fold1 = (crisp * 0.58 + pink * 0.42) * (1.0 - exp(-t * 85.0)) * exp(-t * 24.0) * 0.65
+                    val t2 = t - 0.085
+                    val fold2 = if (t2 >= 0.0) {
+                        (crisp * 0.64 + pink * 0.36) * (1.0 - exp(-t2 * 90.0)) * exp(-t2 * 22.0) * 0.70
+                    } else {
+                        0.0
+                    }
+                    tanh((fold1 + fold2) * 1.25) * 0.80
+                }
+            }
+
+            val clamped = (rawSample * Short.MAX_VALUE).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            pcm[i] = clamped.toShort()
+        }
+        return encodePcm16MonoWav(pcm, SAMPLE_RATE_HZ)
+    }
+
     internal fun encodePcm16MonoWav(samples: ShortArray, sampleRate: Int): ByteArray {
         val dataSize = samples.size * 2
         val totalSize = 44 + dataSize
@@ -288,6 +369,7 @@ class TypewriterSoundEngine(
         .build()
 
     private val soundIds = HashMap<TypewriterSoundType, Int>()
+    private val envelopeSoundIds = HashMap<EnvelopeSoundType, Int>()
     private val loadedIds = HashSet<Int>()
 
     @Volatile
@@ -307,7 +389,10 @@ class TypewriterSoundEngine(
 
         scope.launch(Dispatchers.IO) {
             val dir = File(appContext.cacheDir, "typewriter_sounds").apply { mkdirs() }
-            val expectedNames = TypewriterSoundType.entries.map { it.fileName }.toSet()
+            val expectedNames = (
+                TypewriterSoundType.entries.map { it.fileName } +
+                    EnvelopeSoundType.entries.map { it.fileName }
+                ).toSet()
             dir.listFiles()?.forEach { stale ->
                 if (stale.name !in expectedNames) stale.delete()
             }
@@ -320,6 +405,17 @@ class TypewriterSoundEngine(
                 val id = soundPool.load(file.absolutePath, 1)
                 synchronized(soundIds) {
                     soundIds[type] = id
+                }
+            }
+            for (envType in EnvelopeSoundType.entries) {
+                val file = File(dir, envType.fileName)
+                if (!file.exists() || file.length() < 44L) {
+                    val bytes = WavSampleSynthesizer.synthesizeEnvelopeWavBytes(envType)
+                    FileOutputStream(file).use { it.write(bytes) }
+                }
+                val id = soundPool.load(file.absolutePath, 1)
+                synchronized(envelopeSoundIds) {
+                    envelopeSoundIds[envType] = id
                 }
             }
         }
@@ -375,6 +471,32 @@ class TypewriterSoundEngine(
 
     fun playCarriageMovement() {
         playKeystroke(TypewriterSoundType.CARRIAGE_RETURN)
+    }
+
+    fun playSealCrack() {
+        playEnvelopeSound(EnvelopeSoundType.SEAL_CRACK, 0.90f)
+    }
+
+    fun playPaperSlide() {
+        playEnvelopeSound(EnvelopeSoundType.PAPER_SLIDE, 0.76f)
+    }
+
+    fun playPaperUnfold() {
+        playEnvelopeSound(EnvelopeSoundType.PAPER_UNFOLD, 0.78f)
+    }
+
+    private fun playEnvelopeSound(type: EnvelopeSoundType, gainScale: Float) {
+        if (!isEnabled) return
+        val safeVol = volume.coerceIn(0f, 1f)
+        if (safeVol <= 0.01f) return
+        if (audioManager != null && audioManager.ringerMode == AudioManager.RINGER_MODE_SILENT) {
+            return
+        }
+        val sampleId = synchronized(envelopeSoundIds) { envelopeSoundIds[type] } ?: return
+        val isReady = synchronized(loadedIds) { sampleId in loadedIds }
+        if (!isReady) return
+        val vol = (safeVol * gainScale).coerceIn(0f, 1f)
+        soundPool.play(sampleId, vol, vol, 1, 0, 1.0f)
     }
 
     private fun playSample(type: TypewriterSoundType, gain: Float, pitch: Float) {
